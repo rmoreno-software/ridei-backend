@@ -22,7 +22,7 @@ import com.ridei.sessions.domain.model.PlanarProjection.Vector;
 import com.ridei.sessions.domain.model.Telemetry;
 import com.ridei.sessions.domain.model.TelemetrySample;
 
-/** Sobre la geometría real de Calafat (meta de 16,5 m hasta el muro de boxes), no un cuadrado de juguete. */
+/** Sobre la geometría real de Calafat (meta de 36 m, V10 de circuits), no un cuadrado de juguete. */
 class LapTimerTest {
 
     /** Rectas a ~40 m/s y curvas a ~12 m/s, cada 400 m. */

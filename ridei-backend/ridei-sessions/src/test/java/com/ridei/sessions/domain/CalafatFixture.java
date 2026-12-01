@@ -18,12 +18,12 @@ import com.ridei.sessions.domain.model.TrackGeometry;
 import com.ridei.sessions.domain.model.VenueId;
 
 /**
- * Calafat (trazado Principal) tal como lo tiene el catálogo tras la migración V8 de
+ * Calafat (trazado Principal) tal como lo tiene el catálogo tras las migraciones V8 y V10 de
  * ridei-circuits, y un simulador de tandas GPS sobre él.
  */
 public final class CalafatFixture {
 
-    public static final Gate FINISH_LINE = Gate.of(GeoPoint.of(40.932277, 0.839336), GeoPoint.of(40.932178, 0.839481));
+    public static final Gate FINISH_LINE = Gate.of(GeoPoint.of(40.932277, 0.839336), GeoPoint.of(40.932060, 0.839654));
 
     public static final List<GeoPoint> PATH = List.of(
         GeoPoint.of(40.932217, 0.839424),

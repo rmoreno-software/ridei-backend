@@ -239,7 +239,7 @@ recalcula desde la telemetría en cada petición, en milisegundos.
 ## 5. Limitaciones conocidas y siguientes pasos
 
 - **Tanda libre y generación de trazado** (03–03G): todavía no están. Para cronometrar, el trazado
-  necesita meta y dibujo en el catálogo; Calafat Principal los tiene (V8 de circuits).
+  necesita meta y dibujo en el catálogo; Calafat Principal los tiene (V8 y V10 de circuits).
 - **"Usar como referencia"** (06): de momento la referencia del HUD es siempre el récord personal.
 - **Sectores** fijos (4 iguales) hasta que circuits los defina por trazado.
 - **Revocación del token**: sessions solo verifica la firma, como garage. La revocación online se

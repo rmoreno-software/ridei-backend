@@ -121,7 +121,9 @@ class SeedDataIT extends PostgisIntegrationTest {
         FinishLine finish = principal.getFinishLine();
 
         assertThat(finish).isNotNull();
-        assertThat(finish.width().meters()).isCloseTo(16.5, within(0.5)); // 10 m a la izquierda + 6,5 m hasta el muro de boxes
+        // V10: 36 m desde el extremo izquierdo, medido con telemetría real (se rueda entre 11,5 y
+        // 27,6 m; el pit lane pasa a 47,7 m). La de V8 (16,5 m) se dejaba la mitad de las vueltas.
+        assertThat(finish.width().meters()).isCloseTo(36, within(0.5));
         // 40°55'56.0"N 0°50'21.9"E proyectado sobre el eje de la pista
         assertThat(principal.getPath().points().get(0)).isEqualTo(GeoPoint.of(40.932217, 0.839424));
         assertThat(principal.getPath().startingAt(finish)).isEqualTo(principal.getPath());
