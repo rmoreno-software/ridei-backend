@@ -126,7 +126,7 @@ token. Una sesión de otro piloto responde `404`, igual que una que no existe. L
 | Método y ruta | Pantalla | Respuesta |
 |---|---|---|
 | `PUT /api/v1/sessions/{sessionId}` | subir al acabar la tanda | `201` nueva · `200` ya existía |
-| `GET /api/v1/sessions?motorbikeId=&layoutId=&categoryGroup=` | 02 historial | lista, más reciente primero |
+| `GET /api/v1/sessions?motorbikeId=&layoutId=&categoryGroup=` | 02 historial | lista, más reciente primero; cada sesión con `layoutPath` y `finishLine` de su snapshot (miniatura del trazado) |
 | `GET /api/v1/sessions/{id}` | 05 resumen + vueltas | detalle |
 | `PATCH /api/v1/sessions/{id}` | renombrar, condiciones, notas | detalle |
 | `DELETE /api/v1/sessions/{id}` | | `204` |
