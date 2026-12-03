@@ -17,4 +17,7 @@ public interface SessionRepositoryPort {
     List<Session> findByRider(RiderId riderId);
 
     void delete(SessionId id);
+
+    /** Sesiones con alguna vuelta sin velocidad (guardadas antes de calcularla). */
+    List<SessionId> findIdsWithLapsLackingSpeed();
 }

@@ -50,6 +50,11 @@ class SessionPersistenceAdapter implements SessionRepositoryPort {
     }
 
     @Override
+    public List<SessionId> findIdsWithLapsLackingSpeed() {
+        return repository.findIdsWithLapsLackingSpeed().stream().map(SessionId::new).toList();
+    }
+
+    @Override
     public Optional<Session> findById(SessionId id) {
         return repository.findById(id.value()).map(this::toDomain);
     }

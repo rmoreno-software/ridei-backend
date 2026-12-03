@@ -25,6 +25,8 @@ import com.ridei.sessions.domain.exception.MotorbikeNotFoundException;
 import com.ridei.sessions.domain.exception.SessionIdConflictException;
 import com.ridei.sessions.domain.exception.SessionNotFoundException;
 import com.ridei.sessions.domain.model.Conditions;
+import com.ridei.sessions.domain.model.Lap;
+import com.ridei.sessions.domain.model.LapTiming;
 import com.ridei.sessions.domain.model.LayoutId;
 import com.ridei.sessions.domain.model.MotorbikeId;
 import com.ridei.sessions.domain.model.RiderId;
@@ -147,6 +149,32 @@ class SessionUseCasesTest {
     }
 
     @Test
+    void backfillsSpeedsOfOldSessionsWithoutChangingTimes() {
+        Session recorded = record.record(command(SessionId.newId(), ROGER, PROFILE)).session();
+        // Como quedó guardada antes de la V3: mismas vueltas, sin velocidad.
+        LapTiming withoutSpeed = new LapTiming(
+            recorded.timing().laps().stream()
+                .map(l -> new Lap(l.number(), l.startedAt(), l.durationMillis(), l.sectorMillis(), l.distanceMeters(), l.validity(), null))
+                .toList(),
+            recorded.timing().sectorCount(), recorded.timing().reversedDirection());
+        Session old = Session.reconstitute(recorded.id(), ROGER, recorded.layout(), recorded.motorbike(), recorded.name(),
+            recorded.conditions(), recorded.notes(), recorded.startedAt(), recorded.endedAt(), withoutSpeed,
+            recorded.createdAt(), Instant.parse("2026-01-01T00:00:00Z"));
+        sessions.save(old);
+        BackfillLapSpeedsService backfill = new BackfillLapSpeedsService(sessions, telemetry);
+
+        assertThat(backfill.pending()).containsExactly(old.id());
+        assertThat(backfill.backfill(old.id())).isTrue();
+
+        Session filled = sessions.findById(old.id()).orElseThrow();
+        assertThat(filled.timing().laps()).isEqualTo(recorded.timing().laps());
+        assertThat(filled.timing().laps()).allMatch(l -> l.speed() != null);
+        assertThat(filled.updatedAt()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
+        assertThat(backfill.pending()).isEmpty();
+        assertThat(backfill.backfill(old.id())).isFalse();
+    }
+
+    @Test
     void comparesALapWithTheIdealLap() {
         Session session = record.record(command(SessionId.newId(), ROGER, PROFILE)).session();
 
@@ -184,6 +212,11 @@ class SessionUseCasesTest {
         @Override
         public void delete(SessionId id) {
             store.remove(id);
+        }
+
+        @Override
+        public List<SessionId> findIdsWithLapsLackingSpeed() {
+            return store.values().stream().filter(Session::lacksLapSpeeds).map(Session::id).toList();
         }
     }
 

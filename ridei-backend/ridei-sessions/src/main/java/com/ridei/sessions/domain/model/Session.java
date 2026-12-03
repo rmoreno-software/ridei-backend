@@ -99,6 +99,24 @@ public final class Session {
         this.updatedAt = now;
     }
 
+    /**
+     * Vueltas guardadas antes de que se calculara la velocidad: alguna sin mínima ni máxima.
+     * Las cronometradas ahora siempre la llevan.
+     */
+    public boolean lacksLapSpeeds() {
+        return timing.laps().stream().anyMatch(lap -> lap.speed() == null);
+    }
+
+    /**
+     * Rellena la velocidad de vueltas antiguas volviendo a cronometrar con el trazado
+     * <b>guardado</b> en la sesión (no el del catálogo): misma telemetría y misma geometría dan
+     * las mismas vueltas, ahora con velocidad. No es un cambio del piloto: {@code updatedAt} no
+     * se toca.
+     */
+    public void backfillLapSpeeds(Telemetry telemetry) {
+        this.timing = LapTimer.time(telemetry, layout.geometry()).timing();
+    }
+
     /** Cronometraje completo (con trazas por vuelta) a partir de la telemetría guardada. */
     public TimedRun analyze(Telemetry telemetry) {
         return LapTimer.time(telemetry, layout.geometry());

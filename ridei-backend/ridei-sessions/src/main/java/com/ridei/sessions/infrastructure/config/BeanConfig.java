@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
+import com.ridei.sessions.application.BackfillLapSpeedsService;
 import com.ridei.sessions.application.LapAnalysisService;
 import com.ridei.sessions.application.ListSessionsService;
 import com.ridei.sessions.application.ManageSessionService;
@@ -15,6 +16,7 @@ import com.ridei.sessions.application.PersonalRecordsService;
 import com.ridei.sessions.application.PreviewManualTimesImportService;
 import com.ridei.sessions.application.RecordManualLapTimesService;
 import com.ridei.sessions.application.RecordSessionService;
+import com.ridei.sessions.application.port.in.BackfillLapSpeedsUseCase;
 import com.ridei.sessions.application.port.in.GetPersonalRecordsUseCase;
 import com.ridei.sessions.application.port.in.PreviewManualTimesImportUseCase;
 import com.ridei.sessions.application.port.in.RecordSessionUseCase;
@@ -105,6 +107,12 @@ public class BeanConfig {
     }
 
     /** {@code EditSessionUseCase} + {@code RecalculateSessionUseCase} + {@code DeleteSessionUseCase}. */
+    /** Velocidad de las vueltas guardadas antes de calcularla ({@code LapSpeedBackfillRunner}). */
+    @Bean
+    public BackfillLapSpeedsUseCase backfillLapSpeedsUseCase(SessionRepositoryPort sessionRepository, TelemetryRepositoryPort telemetryRepository) {
+        return new BackfillLapSpeedsService(sessionRepository, telemetryRepository);
+    }
+
     @Bean
     public ManageSessionService manageSessionService(
         SessionRepositoryPort sessionRepository,
