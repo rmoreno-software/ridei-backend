@@ -24,4 +24,9 @@ class LapEmbeddable {
     double distanceM;
     @Column(nullable = false)
     String validity;
+    /** {@code null} en vueltas cronometradas antes de V3 (hasta recalcular la sesión). */
+    @Column(name = "min_speed_kmh")
+    Double minSpeedKmh;
+    @Column(name = "max_speed_kmh")
+    Double maxSpeedKmh;
 }

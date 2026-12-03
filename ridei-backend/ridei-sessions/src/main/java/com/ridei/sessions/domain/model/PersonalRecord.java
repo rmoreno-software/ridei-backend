@@ -18,6 +18,8 @@ import java.util.Optional;
  *                     Solo GPS: los tiempos manuales no tienen sectores
  * @param bestManual   mejor tiempo apuntado a mano; vacío si no hay
  * @param evolution    mejor vuelta de cada sesión y cada tiempo manual, del más antiguo al más reciente
+ * @param speed        mínima y máxima entre las vueltas válidas de todas las sesiones GPS; vacío
+ *                     si ninguna la tiene. Los tiempos manuales no tienen velocidad
  */
 public record PersonalRecord(
     LayoutRef layout,
@@ -28,7 +30,8 @@ public record PersonalRecord(
     int sessionCount,
     int validLapCount,
     int manualTimeCount,
-    List<EvolutionPoint> evolution
+    List<EvolutionPoint> evolution,
+    Optional<SpeedRange> speed
 ) {
     public record RecordLap(SessionId sessionId, int lapNumber, long millis, Instant date) {}
 

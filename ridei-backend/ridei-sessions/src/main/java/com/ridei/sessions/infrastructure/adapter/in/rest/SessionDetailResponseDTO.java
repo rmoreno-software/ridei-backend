@@ -13,7 +13,11 @@ import com.ridei.sessions.domain.model.LapValidity;
 import com.ridei.sessions.domain.model.MotorbikeSnapshot;
 import com.ridei.sessions.domain.model.Session;
 
-/** Resumen de sesión con la tabla de vueltas y sectores. Tiempos en milisegundos. */
+/**
+ * Resumen de sesión con la tabla de vueltas y sectores. Tiempos en milisegundos.
+ *
+ * @param speed mínima y máxima de la tanda entre las vueltas válidas; {@code null} si no hay
+ */
 public record SessionDetailResponseDTO(
     UUID id,
     String name,
@@ -30,6 +34,7 @@ public record SessionDetailResponseDTO(
     IdealSummaryDTO idealLap,
     int lapCount,
     int validLapCount,
+    SpeedRangeDTO speed,
     List<LapDTO> laps
 ) {
     public record VenueDTO(UUID id, String name) {}
@@ -55,6 +60,8 @@ public record SessionDetailResponseDTO(
      * @param sectorsMillis         {@code null} en un sector si no se detectó su puerta
      * @param bestSectors           el sector es el mejor de la sesión (solo vueltas válidas)
      * @param deltaToBestMillis     diferencia con la mejor vuelta (solo vueltas válidas)
+     * @param speed                 mínima y máxima de la vuelta; {@code null} si se cronometró
+     *                              antes de guardarse (hasta recalcular la sesión)
      */
     public record LapDTO(
         int number,
@@ -65,7 +72,8 @@ public record SessionDetailResponseDTO(
         double distanceMeters,
         LapValidity validity,
         boolean best,
-        Long deltaToBestMillis
+        Long deltaToBestMillis,
+        SpeedRangeDTO speed
     ) {}
 
     public static SessionDetailResponseDTO fromSummary(SessionSummary summary) {
@@ -83,7 +91,8 @@ public record SessionDetailResponseDTO(
                 lap.number(), lap.startedAt(), lap.durationMillis(), lap.sectorMillis(), isBest,
                 Math.round(lap.distanceMeters()), lap.validity(),
                 best.map(b -> b.number() == lap.number()).orElse(false),
-                lap.isValid() ? best.map(b -> lap.durationMillis() - b.durationMillis()).orElse(null) : null);
+                lap.isValid() ? best.map(b -> lap.durationMillis() - b.durationMillis()).orElse(null) : null,
+                SpeedRangeDTO.fromDomain(lap.speedRange()));
         }).toList();
 
         return new SessionDetailResponseDTO(
@@ -100,6 +109,7 @@ public record SessionDetailResponseDTO(
             ideal.flatMap(i -> best.map(b -> new IdealSummaryDTO(i.totalMillis(), b.durationMillis() - i.totalMillis()))).orElse(null),
             s.timing().laps().size(),
             s.timing().validLaps().size(),
+            SpeedRangeDTO.fromDomain(s.timing().speedRange()),
             laps);
     }
 

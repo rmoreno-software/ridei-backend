@@ -29,6 +29,14 @@ public record LapTiming(List<Lap> laps, int sectorCount, boolean reversedDirecti
         return laps.stream().filter(l -> l.number() == number).findFirst();
     }
 
+    /**
+     * Velocidad mínima y máxima de la tanda, solo entre las vueltas válidas: una vuelta con paso
+     * por boxes llevaría la mínima casi a cero. Vacío si ninguna vuelta válida la tiene.
+     */
+    public Optional<SpeedRange> speedRange() {
+        return SpeedRange.span(validLaps().stream().flatMap(l -> l.speedRange().stream()).toList());
+    }
+
     /** Mejor tiempo de cada sector entre las vueltas válidas. */
     public Optional<IdealLap> idealLap() {
         return IdealLap.from(validLaps(), sectorCount);

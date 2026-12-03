@@ -10,6 +10,7 @@ import com.ridei.sessions.domain.model.LapTiming;
 import com.ridei.sessions.domain.model.LapValidity;
 import com.ridei.sessions.domain.model.PlanarProjection;
 import com.ridei.sessions.domain.model.PlanarProjection.Vector;
+import com.ridei.sessions.domain.model.SpeedRange;
 import com.ridei.sessions.domain.model.Telemetry;
 import com.ridei.sessions.domain.model.TelemetrySample;
 import com.ridei.sessions.domain.model.TrackGeometry;
@@ -35,6 +36,7 @@ import com.ridei.sessions.domain.model.TrackGeometry;
 public final class LapTimer {
 
     public static final double FINISH_LEFT_EXTENSION_METERS = 15;
+    static final double MPS_TO_KMH = 3.6;
     public static final double MIN_LAP_LENGTH_RATIO = 0.85;
     public static final double MAX_LAP_LENGTH_RATIO = 1.15;
     /** Un hueco mayor entre fixes dentro de una vuelta la invalida. */
@@ -55,6 +57,10 @@ public final class LapTimer {
             return reversed.timed(reversed.finishCrossings(true), true);
         }
         return forward.timed(forwardCrossings, false);
+    }
+
+    static double roundSpeed(double kmh) {
+        return Math.round(kmh * 10) / 10.0;
     }
 
     /** Paso por una puerta: instante interpolado y distancia recorrida desde el inicio de la tanda. */
@@ -95,6 +101,24 @@ public final class LapTimer {
                 return (previous.speedMps() + current.speedMps()) / 2 * seconds;
             }
             return plane[i].minus(plane[i - 1]).length();
+        }
+
+        /** Velocidad GPS (km/h) si el logger la envía; si no, diferencia centrada de las posiciones. */
+        double speedKmh(int i) {
+            Double reported = samples.get(i).speedMps();
+            if (reported != null) return reported * MPS_TO_KMH;
+            int a = Math.max(0, i - 1);
+            int b = Math.min(samples.size() - 1, i + 1);
+            long dt = samples.get(b).timeMillis() - samples.get(a).timeMillis();
+            return dt <= 0 ? 0 : (traveled[b] - traveled[a]) / (dt / 1000.0) * MPS_TO_KMH;
+        }
+
+        /** Velocidad en un paso por puerta, interpolada entre las dos muestras del tramo. */
+        double speedKmh(Event event) {
+            int s = event.segment();
+            double f = (event.traveledMeters() - traveled[s]) / Math.max(1e-9, traveled[s + 1] - traveled[s]);
+            f = Math.max(0, Math.min(1, f));
+            return speedKmh(s) + f * (speedKmh(s + 1) - speedKmh(s));
         }
 
         PlanarProjection projection() {
@@ -179,7 +203,31 @@ public final class LapTimer {
                 Math.round(end.timeMillis()) - Math.round(start.timeMillis()),
                 sectors,
                 distance,
-                validity(distance, start, end));
+                validity(distance, start, end),
+                speedRange(boundaries));
+        }
+
+        /**
+         * Mínima y máxima de los mismos puntos que forman la traza de la vuelta (pasos por puerta
+         * interpolados y muestras de dentro), redondeadas a 0,1 km/h como en la traza.
+         */
+        private SpeedRange speedRange(Event[] boundaries) {
+            Event start = boundaries[0];
+            Event end = boundaries[boundaries.length - 1];
+            double min = Double.MAX_VALUE;
+            double max = 0;
+            for (Event boundary : boundaries) {
+                if (boundary == null) continue;
+                double v = speedKmh(boundary);
+                min = Math.min(min, v);
+                max = Math.max(max, v);
+            }
+            for (int i = start.segment() + 1; i <= end.segment(); i++) {
+                double v = speedKmh(i);
+                min = Math.min(min, v);
+                max = Math.max(max, v);
+            }
+            return new SpeedRange(roundSpeed(min), roundSpeed(max));
         }
 
         private LapValidity validity(double distance, Event start, Event end) {

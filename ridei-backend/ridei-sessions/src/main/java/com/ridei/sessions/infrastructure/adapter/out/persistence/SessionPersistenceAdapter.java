@@ -23,6 +23,7 @@ import com.ridei.sessions.domain.model.MotorbikeSnapshot;
 import com.ridei.sessions.domain.model.RiderId;
 import com.ridei.sessions.domain.model.Session;
 import com.ridei.sessions.domain.model.SessionId;
+import com.ridei.sessions.domain.model.SpeedRange;
 import com.ridei.sessions.domain.model.TrackCondition;
 import com.ridei.sessions.domain.model.TrackGeometry;
 import com.ridei.sessions.domain.model.VenueId;
@@ -106,6 +107,8 @@ class SessionPersistenceAdapter implements SessionRepositoryPort {
         e.sectorMs = lap.sectorMillis().toArray(Long[]::new);
         e.distanceM = Math.round(lap.distanceMeters() * 10) / 10.0;
         e.validity = lap.validity().name();
+        e.minSpeedKmh = lap.speedRange().map(SpeedRange::minKmh).orElse(null);
+        e.maxSpeedKmh = lap.speedRange().map(SpeedRange::maxKmh).orElse(null);
         return e;
     }
 
@@ -121,7 +124,8 @@ class SessionPersistenceAdapter implements SessionRepositoryPort {
         Conditions conditions = new Conditions(
             e.temperatureCelsius, e.trackCondition != null ? TrackCondition.valueOf(e.trackCondition) : null);
         List<Lap> laps = e.laps.stream()
-            .map(l -> new Lap(l.lapNumber, l.startedAt, l.durationMs, Arrays.asList(l.sectorMs), l.distanceM, LapValidity.valueOf(l.validity)))
+            .map(l -> new Lap(l.lapNumber, l.startedAt, l.durationMs, Arrays.asList(l.sectorMs), l.distanceM, LapValidity.valueOf(l.validity),
+                l.minSpeedKmh != null && l.maxSpeedKmh != null ? new SpeedRange(l.minSpeedKmh, l.maxSpeedKmh) : null))
             .toList();
         return Session.reconstitute(
             SessionId.of(e.id), RiderId.of(e.riderId), layout, motorbike, e.name, conditions, e.notes,

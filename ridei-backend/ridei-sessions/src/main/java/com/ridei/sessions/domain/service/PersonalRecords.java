@@ -25,6 +25,7 @@ import com.ridei.sessions.domain.model.PersonalRecord.RecordLap;
 import com.ridei.sessions.domain.model.PersonalRecord.SessionBest;
 import com.ridei.sessions.domain.model.Session;
 import com.ridei.sessions.domain.model.SessionId;
+import com.ridei.sessions.domain.model.SpeedRange;
 import com.ridei.sessions.domain.model.TrackGeometry;
 
 /** Récords personales por (trazado, moto) a partir de las sesiones y los tiempos manuales de un piloto. */
@@ -116,7 +117,8 @@ public final class PersonalRecords {
             : historicIdeal(chronological, latestSession.layout().geometry());
         return Optional.of(new PersonalRecord(
             layout, motorbike, Optional.ofNullable(best), ideal, Optional.ofNullable(bestManual),
-            chronological.size(), validLaps, group.manualTimes.size(), evolution));
+            chronological.size(), validLaps, group.manualTimes.size(), evolution,
+            SpeedRange.span(chronological.stream().flatMap(s -> s.timing().speedRange().stream()).toList())));
     }
 
     /** Solo sesiones con la misma geometría: si cambió la meta, los sectores ya no son comparables. */

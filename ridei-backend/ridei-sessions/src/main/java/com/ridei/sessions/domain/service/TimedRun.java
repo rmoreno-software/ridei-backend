@@ -23,8 +23,6 @@ import com.ridei.sessions.domain.service.LapTimer.Track;
  */
 public final class TimedRun {
 
-    private static final double MPS_TO_KMH = 3.6;
-
     private final Track track;
     private final LapTiming timing;
     private final List<Event[]> boundaries;
@@ -96,7 +94,7 @@ public final class TimedRun {
         }
         for (int i = start.segment() + 1; i <= end.segment(); i++) {
             TelemetrySample sample = track.samples.get(i);
-            raw.add(new RawPoint(sample.timeMillis(), track.traveled[i], track.plane[i], sample.position(), speedKmh(i), sample.leanDegrees()));
+            raw.add(new RawPoint(sample.timeMillis(), track.traveled[i], track.plane[i], sample.position(), track.speedKmh(i), sample.leanDegrees()));
         }
         raw.sort(Comparator.comparingDouble(RawPoint::timeMillis));
 
@@ -125,18 +123,8 @@ public final class TimedRun {
         Double leanA = track.samples.get(s).leanDegrees();
         Double leanB = track.samples.get(s + 1).leanDegrees();
         Double lean = leanA != null && leanB != null ? leanA + f * (leanB - leanA) : null;
-        double speed = speedKmh(s) + f * (speedKmh(s + 1) - speedKmh(s));
+        double speed = track.speedKmh(event);
         return new RawPoint(event.timeMillis(), event.traveledMeters(), plane, projection.toGeo(plane), speed, lean);
-    }
-
-    /** Velocidad GPS si el logger la envía; si no, diferencia centrada de las posiciones. */
-    private double speedKmh(int i) {
-        Double reported = track.samples.get(i).speedMps();
-        if (reported != null) return reported * MPS_TO_KMH;
-        int a = Math.max(0, i - 1);
-        int b = Math.min(track.samples.size() - 1, i + 1);
-        long dt = track.samples.get(b).timeMillis() - track.samples.get(a).timeMillis();
-        return dt <= 0 ? 0 : (track.traveled[b] - track.traveled[a]) / (dt / 1000.0) * MPS_TO_KMH;
     }
 
     /** Recorrido real dentro de la vuelta → distancia sobre el trazado, por tramos entre puertas. */

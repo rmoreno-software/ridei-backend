@@ -19,6 +19,7 @@ import com.ridei.sessions.domain.model.LapTrace;
 import com.ridei.sessions.domain.model.LapValidity;
 import com.ridei.sessions.domain.model.PlanarProjection;
 import com.ridei.sessions.domain.model.PlanarProjection.Vector;
+import com.ridei.sessions.domain.model.SpeedRange;
 import com.ridei.sessions.domain.model.Telemetry;
 import com.ridei.sessions.domain.model.TelemetrySample;
 
@@ -180,5 +181,33 @@ class LapTimerTest {
         LapTrace ideal = run.idealTrace().orElseThrow();
         assertThat(ideal.points().get(ideal.points().size() - 1).elapsedMillis())
             .isCloseTo(run.timing().idealLap().orElseThrow().totalMillis(), within(2L));
+    }
+    @Test
+    void eachLapKeepsTheMinAndMaxSpeedOfItsTrace() {
+        TimedRun run = LapTimer.time(Telemetry.recorded(ride(3, PROFILE, 1, 2, false, 11)), GEOMETRY);
+
+        for (Lap lap : run.timing().laps()) {
+            SpeedRange range = lap.speedRange().orElseThrow();
+            LapTrace trace = run.trace(lap.number()).orElseThrow();
+            double traceMin = trace.points().stream().mapToDouble(LapTrace.TracePoint::speedKmh).min().orElseThrow();
+            double traceMax = trace.points().stream().mapToDouble(LapTrace.TracePoint::speedKmh).max().orElseThrow();
+            // Las mismas que enseña el visor de trazada (perfil: 12–40 m/s ≈ 43–144 km/h).
+            assertThat(range.minKmh()).isCloseTo(traceMin, within(0.11));
+            assertThat(range.maxKmh()).isCloseTo(traceMax, within(0.11));
+            assertThat(range.minKmh()).isBetween(35.0, 55.0);
+            assertThat(range.maxKmh()).isBetween(135.0, 150.0);
+        }
+    }
+
+    @Test
+    void theSessionSpeedRangeOnlyCountsValidLaps() {
+        var start = java.time.Instant.parse("2026-01-01T10:00:00Z");
+        Lap fast = new Lap(1, start, 100_000, List.of(100_000L), 4000, LapValidity.VALID, new SpeedRange(50, 220));
+        Lap slow = new Lap(2, start, 110_000, List.of(110_000L), 4000, LapValidity.VALID, new SpeedRange(45, 200));
+        Lap pits = new Lap(3, start, 200_000, List.of(200_000L), 5000, LapValidity.TOO_LONG, new SpeedRange(0, 230));
+        Lap old = new Lap(4, start, 105_000, List.of(105_000L), 4000, LapValidity.VALID, null);
+
+        assertThat(new LapTiming(List.of(fast, slow, pits, old), 1, false).speedRange()).contains(new SpeedRange(45, 220));
+        assertThat(new LapTiming(List.of(pits, old), 1, false).speedRange()).isEmpty();
     }
 }

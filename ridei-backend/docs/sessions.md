@@ -188,13 +188,17 @@ Respuesta (detalle de sesión, también en `GET /{id}`):
   "bestLap": { "number": 8, "timeMillis": 102318 },
   "idealLap": { "timeMillis": 101633, "gainMillis": 685 },
   "lapCount": 18, "validLapCount": 17,
+  "speed": { "minKmh": 61.2, "maxKmh": 238.4 },
   "laps": [
     { "number": 8, "startedAt": "…", "timeMillis": 102318,
       "sectorsMillis": [24110, 31880, 27450, 18878], "bestSectors": [false, false, true, true],
-      "distanceMeters": 3236, "validity": "VALID", "best": true, "deltaToBestMillis": 0 }
+      "distanceMeters": 3236, "validity": "VALID", "best": true, "deltaToBestMillis": 0,
+      "speed": { "minKmh": 63.0, "maxKmh": 236.9 } }
   ]
 }
 ```
+
+`speed` (km/h) de cada vuelta se calcula al cronometrar con los mismos puntos que su traza (`minSpeedKmh`/`maxSpeedKmh` de `/laps/{n}/trace`). El de la sesión es la mínima y la máxima **solo de las vueltas válidas** (una vuelta con paso por boxes bajaría la mínima casi a cero). Es `null` en las vueltas cronometradas antes de la migración V3 y en sesiones sin vueltas válidas; recalcular la sesión lo rellena. La lista (`GET /sessions`) también lleva el `speed` de cada sesión.
 
 ### 3.2 Resto de respuestas (resumen)
 
@@ -202,7 +206,7 @@ Respuesta (detalle de sesión, también en `GET /{id}`):
 - **`/laps/{n}/trace`** y **`/ideal-lap/trace`**: `{lap, timeMillis, lengthMeters, minSpeedKmh, maxSpeedKmh, points:[{d, t, v, lat, lon, lean}]}`. `d` es la distancia en m, `t` los ms desde la meta y `v` los km/h. `lap = 0` es la ideal.
 - **`/laps/{n}/comparison`**: `{lap, lapTimeMillis, referenceLap, referenceTimeMillis, finalDeltaMillis, lengthMeters, points:[{d, v, refV, delta}]}`. Un `delta` positivo es que vas por detrás.
 - **`/corners`**: `{referenceLap, totalRecoverableMillis, ranking:[4, 7, …], corners:[{number, label:"T4", direction, apexDistanceMeters, apex, zoneStartMeters, zoneEndMeters, bestPassLap, bestLapLossMillis, averageLossMillis, cause, bestLapPass, bestPass, passes:[{lap, timeMillis, entrySpeedKmh, minSpeedKmh, exitSpeedKmh, brakingMetersBeforeApex, maxLeanDegrees}]}]}`.
-- **`/records`**: `[{venueId, venueName, layoutId, layoutName, motorbike, bestLap:{sessionId, lap, timeMillis, date}, idealLap:{timeMillis, sectors:[{index, timeMillis, sessionId, lap}]}, bestManual:{manualTimeId, timeMillis, precision, date, source}, sessionCount, validLapCount, manualTimeCount, evolution:[{source, sessionId, manualTimeId, startedAt, date, bestLapMillis, precision}]}]`.
+- **`/records`**: `[{venueId, venueName, layoutId, layoutName, motorbike, bestLap:{sessionId, lap, timeMillis, date}, idealLap:{timeMillis, sectors:[{index, timeMillis, sessionId, lap}]}, bestManual:{manualTimeId, timeMillis, precision, date, source}, sessionCount, validLapCount, manualTimeCount, evolution:[{source, sessionId, manualTimeId, startedAt, date, bestLapMillis, precision}], speed:{minKmh, maxKmh}}]`. `speed` es la mínima y la máxima de las vueltas válidas de todas las sesiones GPS de ese trazado con esa moto (`null` si no hay).
   Hay un récord por (trazado, moto) con alguna vuelta GPS válida **o** algún tiempo manual, así que
   `bestLap` e `idealLap` pueden ser `null` (solo manuales) y `bestManual` es `null` si no hay
   manuales. `evolution` mezcla las dos fuentes (`source` `GPS` / `MANUAL`) por fecha; los manuales

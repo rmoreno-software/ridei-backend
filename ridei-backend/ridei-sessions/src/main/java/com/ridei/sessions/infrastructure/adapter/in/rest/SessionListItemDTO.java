@@ -16,6 +16,7 @@ import com.ridei.sessions.domain.model.TrackGeometry;
  * @param layoutPath dibujo del trazado con el que se cronometró (el snapshot de la sesión),
  *                   empezando en la meta; para la miniatura del día de rodada
  * @param finishLine [izquierda, derecha] mirando en el sentido de la marcha del catálogo
+ * @param speed      mínima y máxima de la tanda entre las vueltas válidas; {@code null} si no hay
  */
 public record SessionListItemDTO(
     UUID id,
@@ -33,7 +34,8 @@ public record SessionListItemDTO(
     int validLapCount,
     boolean personalBest,
     List<PointDTO> layoutPath,
-    List<PointDTO> finishLine
+    List<PointDTO> finishLine,
+    SpeedRangeDTO speed
 ) {
     public static SessionListItemDTO fromSummary(SessionSummary summary) {
         Session s = summary.session();
@@ -49,6 +51,7 @@ public record SessionListItemDTO(
             s.timing().validLaps().size(),
             summary.personalBest(),
             geometry.path().stream().map(PointDTO::fromDomain).toList(),
-            List.of(PointDTO.fromDomain(geometry.finishLine().left()), PointDTO.fromDomain(geometry.finishLine().right())));
+            List.of(PointDTO.fromDomain(geometry.finishLine().left()), PointDTO.fromDomain(geometry.finishLine().right())),
+            SpeedRangeDTO.fromDomain(s.timing().speedRange()));
     }
 }

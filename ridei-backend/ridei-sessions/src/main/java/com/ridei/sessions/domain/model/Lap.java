@@ -11,6 +11,8 @@ import java.util.Optional;
  *
  * @param sectorMillis tiempo de cada sector; un elemento es {@code null} si no se detectó el
  *                     paso por alguna de sus puertas
+ * @param speed        velocidad mínima y máxima dentro de la vuelta; {@code null} en vueltas
+ *                     cronometradas antes de guardarse (hasta que se recalcula la sesión)
  */
 public record Lap(
     int number,
@@ -18,7 +20,8 @@ public record Lap(
     long durationMillis,
     List<Long> sectorMillis,
     double distanceMeters,
-    LapValidity validity
+    LapValidity validity,
+    SpeedRange speed
 ) {
     public Lap {
         if (number < 1) throw new IllegalArgumentException("Lap numbers start at 1");
@@ -40,6 +43,10 @@ public record Lap(
 
     public Optional<Long> sector(int index) {
         return Optional.ofNullable(sectorMillis.get(index - 1));
+    }
+
+    public Optional<SpeedRange> speedRange() {
+        return Optional.ofNullable(speed);
     }
 
     public Instant endedAt() {
