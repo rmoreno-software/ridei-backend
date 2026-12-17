@@ -12,6 +12,7 @@ import com.ridei.sessions.domain.model.LayoutSnapshot;
 import com.ridei.sessions.domain.model.RiderId;
 import com.ridei.sessions.domain.model.Session;
 import com.ridei.sessions.domain.model.SessionId;
+import com.ridei.sessions.domain.model.Telemetry;
 import com.ridei.sessions.domain.port.out.LayoutCatalogPort;
 import com.ridei.sessions.domain.port.out.SessionRepositoryPort;
 import com.ridei.sessions.domain.port.out.TelemetryRepositoryPort;
@@ -49,9 +50,11 @@ public class ManageSessionService implements EditSessionUseCase, RecalculateSess
     @Transactional
     public Session recalculate(RiderId riderId, SessionId sessionId) {
         Session session = OwnedSessions.require(sessionRepository, riderId, sessionId);
+        // Sin muestras (422) antes de llamar al catálogo (D9): así no se depende de circuits para fallar.
+        Telemetry telemetry = OwnedSessions.storedTelemetryOf(telemetryRepository, session);
         LayoutSnapshot current = layoutCatalog.findLayout(session.layout().venueId(), session.layout().layoutId())
             .orElseThrow(LayoutNotFoundException::new);
-        session.retime(current, OwnedSessions.telemetryOf(telemetryRepository, session), clock.instant());
+        session.retime(current, telemetry, clock.instant());
         sessionRepository.save(session);
         return session;
     }

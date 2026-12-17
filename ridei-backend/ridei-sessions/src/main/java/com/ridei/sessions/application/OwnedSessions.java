@@ -1,5 +1,6 @@
 package com.ridei.sessions.application;
 
+import com.ridei.sessions.domain.exception.SessionHasNoSamplesException;
 import com.ridei.sessions.domain.exception.SessionNotFoundException;
 import com.ridei.sessions.domain.model.RiderId;
 import com.ridei.sessions.domain.model.Session;
@@ -19,9 +20,18 @@ final class OwnedSessions {
             .orElseThrow(SessionNotFoundException::new);
     }
 
+    /**
+     * Para la comparación, las curvas y la vuelta de referencia (fuera del alcance de
+     * velocidad-maxima, I12): sin muestras sigue siendo un error interno.
+     */
     static Telemetry telemetryOf(TelemetryRepositoryPort telemetryRepository, Session session) {
         return telemetryRepository.findBySessionId(session.id())
             .orElseThrow(() -> new IllegalStateException("Telemetry missing for session " + session.id().value()));
+    }
+
+    /** Para recalcular y para las trazas: sin muestras es un error controlado (422, R27). */
+    static Telemetry storedTelemetryOf(TelemetryRepositoryPort telemetryRepository, Session session) {
+        return telemetryRepository.findBySessionId(session.id()).orElseThrow(SessionHasNoSamplesException::new);
     }
 
     static TimedRun analyze(SessionRepositoryPort repository, TelemetryRepositoryPort telemetryRepository, RiderId riderId, SessionId sessionId) {

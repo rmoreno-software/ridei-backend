@@ -167,6 +167,20 @@ Because of this, `./mvnw clean verify` at the root now needs Docker running.
 
 `ridei-circuits/pom.xml` overrides `testcontainers.version` to `1.21.4`. The 1.19.x that Spring Boot 3.3.5 manages speaks a Docker API older than 1.44, which Docker Engine 29+ rejects; the symptom is `Could not find a valid Docker environment` even with Docker Desktop running.
 
+### `ridei-sessions`: unit tests and one API slice
+
+All `*Test`, no Docker and no database. Tests cite their acceptance criterion in `@DisplayName` (`VEL-NN — …`).
+
+| Layer | Tests |
+|---|---|
+| Domain | `LapTimerTest`, `LapTimerRealSessionTest` (a real CSV), `CornerAnalyzerTest`, `CatalogMatcherTest`, `ManualTimeNotesParserTest`, `ManualLapEntryTest`, and for the speed range: `SpeedProfileTest` (spikes and stops in isolation), `LapTimerSpeedTest` (end to end with `LapTimer.time`), `LapSpeedBackfillTest`, `PersonalRecordsTest`, `LapTimingTest`, `TelemetryTest`, `RecordingTimeZoneTest` |
+| Application | `SessionUseCasesTest`, `ManualLapTimeUseCasesTest`, with in-memory repositories and a catalog that can change, lose a layout or fail if called |
+| API | `SessionApiTest`: `@WebMvcTest(SessionController.class)` with the use cases mocked. It checks what the unit tests can't see: explicit `null` fields in the JSON, 404 and the 422 body. Like circuits' `CatalogApiTest`, it generates its own ES256 key pair (`TestTokens`) |
+
+Fixtures: `CalafatFixture` (the real Calafat layout) and `SpeedFixture` (a synthetic oval with per-lap speed ranges, stops, GPS jumps and frozen positions).
+
+Not covered: the JPA mapping and the Flyway migrations (no Testcontainers in this module). Check them by hand by starting with the `local` profile.
+
 ---
 
 ## What is NOT tested (and why)

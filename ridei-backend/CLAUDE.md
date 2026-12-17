@@ -22,7 +22,7 @@ docker compose up -d                       # Postgres 16 (ridei-postgres :5432, 
 
 - Running requires the `local` profile: `application-local.yml` (git-ignored) holds real DB credentials, R2 credentials and the ES256 JWT key pair. `application.yml` has only `${ENV_VAR}` placeholders. See `docs/getting-started.md` for generating keys and creating the separate `ridei_garage` / `ridei_sessions` databases and roles (not created by docker-compose).
 - There is no linter configured.
-- Tests are plain JUnit 5 + AssertJ + Mockito unit tests (no Spring context, no DB) for domain models and application services; see `docs/testing.md`. Exception: `ridei-circuits` also has `@WebMvcTest` slices (`*Test`) and Testcontainers/PostGIS integration tests (`*IT`, run by failsafe in `verify` — **`./mvnw verify` needs Docker**). Coverage is still small — controllers, persistence and R2 adapters are untested. After moving/renaming packages run `./mvnw clean verify`, since stale classes in `target/` can hide broken imports.
+- Tests are plain JUnit 5 + AssertJ + Mockito unit tests (no Spring context, no DB) for domain models and application services; see `docs/testing.md`. Exceptions: `ridei-circuits` also has `@WebMvcTest` slices (`*Test`) and Testcontainers/PostGIS integration tests (`*IT`, run by failsafe in `verify` — **`./mvnw verify` needs Docker**); `ridei-sessions` has one `@WebMvcTest` slice (`SessionApiTest`). Coverage is still small — controllers, persistence and R2 adapters are untested. After moving/renaming packages run `./mvnw clean verify`, since stale classes in `target/` can hide broken imports.
 
 ## Feature workflow (specs first)
 

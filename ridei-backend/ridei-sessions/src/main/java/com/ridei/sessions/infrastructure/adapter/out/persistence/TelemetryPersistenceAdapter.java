@@ -32,4 +32,9 @@ class TelemetryPersistenceAdapter implements TelemetryRepositoryPort {
         return repository.findById(sessionId.value())
             .map(e -> Telemetry.reconstitute(TelemetryCodec.decode(e.encoding, e.data)));
     }
+
+    @Override
+    public boolean existsBySessionId(SessionId sessionId) {
+        return repository.existsById(sessionId.value());
+    }
 }

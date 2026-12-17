@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalDouble;
 
 import com.ridei.sessions.domain.model.GeoPoint;
 import com.ridei.sessions.domain.model.IdealLap;
@@ -65,7 +66,7 @@ public final class TimedRun {
                 .forEach(p -> points.add(new TracePoint(
                     p.distanceMeters(),
                     Math.round(offset + p.elapsedMillis() - sourceStart),
-                    p.speedKmh(), p.position(), p.leanDegrees())));
+                    p.speedKmh(), p.plausibleSpeedKmh(), p.position(), p.leanDegrees())));
             startOfSector += sector.millis();
         }
         return Optional.of(new LapTrace(0, ideal.get().totalMillis(), track.length, points));
@@ -81,7 +82,8 @@ public final class TimedRun {
 
     // ── Traza de una vuelta ─────────────────────────────────────────────────────────────
 
-    private record RawPoint(double timeMillis, double traveledMeters, Vector plane, GeoPoint position, double speedKmh, Double lean) {}
+    /** @param plausibleKmh {@code null} si el punto es un pico de GPS (R3, P21) */
+    private record RawPoint(double timeMillis, double traveledMeters, Vector plane, GeoPoint position, double speedKmh, Double plausibleKmh, Double lean) {}
 
     private LapTrace buildTrace(int lapNumber, Event[] lapBoundaries) {
         Event start = lapBoundaries[0];
@@ -94,7 +96,8 @@ public final class TimedRun {
         }
         for (int i = start.segment() + 1; i <= end.segment(); i++) {
             TelemetrySample sample = track.samples.get(i);
-            raw.add(new RawPoint(sample.timeMillis(), track.traveled[i], track.plane[i], sample.position(), track.speedKmh(i), sample.leanDegrees()));
+            raw.add(new RawPoint(sample.timeMillis(), track.traveled[i], track.plane[i], sample.position(), track.speedKmh(i),
+                orNull(track.profile.plausibleKmh(i)), sample.leanDegrees()));
         }
         raw.sort(Comparator.comparingDouble(RawPoint::timeMillis));
 
@@ -109,6 +112,7 @@ public final class TimedRun {
                 round(distance, 1),
                 Math.round(p.timeMillis() - start.timeMillis()),
                 round(p.speedKmh(), 1),
+                p.plausibleKmh() == null ? null : round(p.plausibleKmh(), 1),
                 p.position(),
                 p.lean()));
         }
@@ -124,7 +128,12 @@ public final class TimedRun {
         Double leanB = track.samples.get(s + 1).leanDegrees();
         Double lean = leanA != null && leanB != null ? leanA + f * (leanB - leanA) : null;
         double speed = track.speedKmh(event);
-        return new RawPoint(event.timeMillis(), event.traveledMeters(), plane, projection.toGeo(plane), speed, lean);
+        return new RawPoint(event.timeMillis(), event.traveledMeters(), plane, projection.toGeo(plane), speed,
+            orNull(track.plausibleKmh(event)), lean);
+    }
+
+    private static Double orNull(OptionalDouble value) {
+        return value.isPresent() ? value.getAsDouble() : null;
     }
 
     /** Recorrido real dentro de la vuelta → distancia sobre el trazado, por tramos entre puertas. */

@@ -11,15 +11,18 @@ import com.ridei.sessions.domain.model.RiderId;
 import com.ridei.sessions.domain.model.Session;
 import com.ridei.sessions.domain.model.SessionId;
 import com.ridei.sessions.domain.port.out.SessionRepositoryPort;
+import com.ridei.sessions.domain.port.out.TelemetryRepositoryPort;
 import com.ridei.sessions.domain.service.PersonalRecords;
 
 /** Historial de sesiones (home) y detalle de una, marcando las que tienen el récord personal. */
 public class ListSessionsService implements ListSessionsUseCase, GetSessionUseCase {
 
     private final SessionRepositoryPort sessionRepository;
+    private final TelemetryRepositoryPort telemetryRepository;
 
-    public ListSessionsService(SessionRepositoryPort sessionRepository) {
+    public ListSessionsService(SessionRepositoryPort sessionRepository, TelemetryRepositoryPort telemetryRepository) {
         this.sessionRepository = sessionRepository;
+        this.telemetryRepository = telemetryRepository;
     }
 
     @Override
@@ -37,10 +40,10 @@ public class ListSessionsService implements ListSessionsUseCase, GetSessionUseCa
 
     @Override
     @Transactional(readOnly = true)
-    public SessionSummary get(RiderId riderId, SessionId sessionId) {
+    public SessionDetail get(RiderId riderId, SessionId sessionId) {
         Session session = OwnedSessions.require(sessionRepository, riderId, sessionId);
         SessionId holder = recordHolders(sessionRepository.findByRider(riderId)).get(PersonalRecords.Key.of(session));
-        return new SessionSummary(session, session.id().equals(holder));
+        return new SessionDetail(session, session.id().equals(holder), telemetryRepository.existsBySessionId(session.id()));
     }
 
     private static Map<PersonalRecords.Key, SessionId> recordHolders(List<Session> sessions) {

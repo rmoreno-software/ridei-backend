@@ -69,6 +69,8 @@ class SessionJpaEntity {
     String trackCondition;
     @Column
     String notes;
+    @Column(name = "time_zone", length = 64)
+    String timeZone;
 
     @Column(name = "reversed_direction", nullable = false)
     boolean reversedDirection;

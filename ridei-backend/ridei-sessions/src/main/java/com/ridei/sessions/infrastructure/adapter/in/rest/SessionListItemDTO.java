@@ -7,6 +7,7 @@ import java.util.UUID;
 import com.ridei.sessions.application.SessionSummary;
 import com.ridei.sessions.domain.model.IdealLap;
 import com.ridei.sessions.domain.model.Lap;
+import com.ridei.sessions.domain.model.RecordingTimeZone;
 import com.ridei.sessions.domain.model.Session;
 import com.ridei.sessions.domain.model.TrackGeometry;
 
@@ -16,12 +17,16 @@ import com.ridei.sessions.domain.model.TrackGeometry;
  * @param layoutPath dibujo del trazado con el que se cronometró (el snapshot de la sesión),
  *                   empezando en la meta; para la miniatura del día de rodada
  * @param finishLine [izquierda, derecha] mirando en el sentido de la marcha del catálogo
- * @param speed      mínima y máxima de la tanda entre las vueltas válidas; {@code null} si no hay
+ * @param timeZone   zona horaria del móvil al empezar a grabar, para el día de rodada (R16);
+ *                   {@code null} si la sesión se subió sin zona o con una no válida
+ * @param speed      mínima y máxima de la tanda entre las vueltas válidas sin parada (R8);
+ *                   {@code null} si ninguna tiene rango
  */
 public record SessionListItemDTO(
     UUID id,
     String name,
     Instant startedAt,
+    String timeZone,
     UUID venueId,
     String venueName,
     UUID layoutId,
@@ -41,7 +46,7 @@ public record SessionListItemDTO(
         Session s = summary.session();
         TrackGeometry geometry = s.layout().geometry();
         return new SessionListItemDTO(
-            s.id().value(), s.name(), s.startedAt(),
+            s.id().value(), s.name(), s.startedAt(), s.timeZone().map(RecordingTimeZone::id).orElse(null),
             s.layout().venueId().value(), s.layout().venueName(), s.layout().layoutId().value(), s.layout().layoutName(),
             SessionDetailResponseDTO.MotorbikeDTO.fromDomain(s.motorbike()),
             ConditionsDTO.fromDomain(s.conditions()),

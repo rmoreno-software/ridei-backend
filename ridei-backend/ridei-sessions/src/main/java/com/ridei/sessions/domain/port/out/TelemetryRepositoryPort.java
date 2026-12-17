@@ -11,4 +11,7 @@ public interface TelemetryRepositoryPort {
     void save(SessionId sessionId, Telemetry telemetry);
 
     Optional<Telemetry> findBySessionId(SessionId sessionId);
+
+    /** Sin leer las muestras: decide si la sesión se puede recalcular (R27). */
+    boolean existsBySessionId(SessionId sessionId);
 }

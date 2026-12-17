@@ -6,23 +6,30 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.ridei.sessions.application.SessionSummary;
+import com.ridei.sessions.application.SessionDetail;
 import com.ridei.sessions.domain.model.IdealLap;
 import com.ridei.sessions.domain.model.Lap;
 import com.ridei.sessions.domain.model.LapValidity;
 import com.ridei.sessions.domain.model.MotorbikeSnapshot;
+import com.ridei.sessions.domain.model.RecordingTimeZone;
 import com.ridei.sessions.domain.model.Session;
 
 /**
  * Resumen de sesión con la tabla de vueltas y sectores. Tiempos en milisegundos.
  *
- * @param speed mínima y máxima de la tanda entre las vueltas válidas; {@code null} si no hay
+ * @param timeZone         zona horaria del móvil al empezar a grabar (día de rodada, R16);
+ *                         {@code null} si se subió sin zona o con una no válida
+ * @param hasStoredSamples tiene muestras guardadas: se puede recalcular y pedir sus trazas (R27)
+ * @param speed            mínima y máxima de la tanda entre las vueltas válidas sin parada (R8);
+ *                         {@code null} si ninguna tiene rango
  */
 public record SessionDetailResponseDTO(
     UUID id,
     String name,
     Instant startedAt,
     Instant endedAt,
+    String timeZone,
+    boolean hasStoredSamples,
     VenueDTO venue,
     String trackName,
     LayoutDTO layout,
@@ -60,8 +67,11 @@ public record SessionDetailResponseDTO(
      * @param sectorsMillis         {@code null} en un sector si no se detectó su puerta
      * @param bestSectors           el sector es el mejor de la sesión (solo vueltas válidas)
      * @param deltaToBestMillis     diferencia con la mejor vuelta (solo vueltas válidas)
-     * @param speed                 mínima y máxima de la vuelta; {@code null} si se cronometró
-     *                              antes de guardarse (hasta recalcular la sesión)
+     * @param speed                 mínima y máxima de la vuelta, también si no es válida o tiene
+     *                              parada; {@code null} solo en sesiones antiguas que aún no se han
+     *                              podido rellenar (se rellenan al arrancar el servicio)
+     * @param hasStop               la vuelta tiene una parada (R24); {@code null} si su rango se
+     *                              calculó antes de la v0.3 (cuenta como sin parada) o no tiene rango
      */
     public record LapDTO(
         int number,
@@ -73,11 +83,12 @@ public record SessionDetailResponseDTO(
         LapValidity validity,
         boolean best,
         Long deltaToBestMillis,
-        SpeedRangeDTO speed
+        SpeedRangeDTO speed,
+        Boolean hasStop
     ) {}
 
-    public static SessionDetailResponseDTO fromSummary(SessionSummary summary) {
-        Session s = summary.session();
+    public static SessionDetailResponseDTO fromDetail(SessionDetail detail) {
+        Session s = detail.session();
         Optional<Lap> best = s.bestLap();
         Optional<IdealLap> ideal = s.idealLap();
         List<Long> bestSectors = bestSectors(s);
@@ -92,11 +103,14 @@ public record SessionDetailResponseDTO(
                 Math.round(lap.distanceMeters()), lap.validity(),
                 best.map(b -> b.number() == lap.number()).orElse(false),
                 lap.isValid() ? best.map(b -> lap.durationMillis() - b.durationMillis()).orElse(null) : null,
-                SpeedRangeDTO.fromDomain(lap.speedRange()));
+                SpeedRangeDTO.fromDomain(lap.speedRange()),
+                lap.hasStop());
         }).toList();
 
         return new SessionDetailResponseDTO(
             s.id().value(), s.name(), s.startedAt(), s.endedAt(),
+            s.timeZone().map(RecordingTimeZone::id).orElse(null),
+            detail.hasStoredSamples(),
             new VenueDTO(s.layout().venueId().value(), s.layout().venueName()),
             s.layout().trackName(),
             new LayoutDTO(s.layout().layoutId().value(), s.layout().layoutName(),
@@ -104,7 +118,7 @@ public record SessionDetailResponseDTO(
             MotorbikeDTO.fromDomain(s.motorbike()),
             ConditionsDTO.fromDomain(s.conditions()),
             s.notes(),
-            summary.personalBest(),
+            detail.personalBest(),
             best.map(b -> new BestLapDTO(b.number(), b.durationMillis())).orElse(null),
             ideal.flatMap(i -> best.map(b -> new IdealSummaryDTO(i.totalMillis(), b.durationMillis() - i.totalMillis()))).orElse(null),
             s.timing().laps().size(),

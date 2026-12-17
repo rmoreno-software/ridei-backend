@@ -3,6 +3,7 @@ package com.ridei.sessions.domain.model;
 import java.time.Instant;
 import java.util.Optional;
 
+import com.ridei.sessions.domain.service.LapSpeedBackfill;
 import com.ridei.sessions.domain.service.LapTimer;
 import com.ridei.sessions.domain.service.TimedRun;
 
@@ -28,12 +29,13 @@ public final class Session {
     private String name;
     private Conditions conditions;
     private String notes;
+    private final RecordingTimeZone timeZone;
     private LapTiming timing;
     private Instant updatedAt;
 
     private Session(
         SessionId id, RiderId riderId, LayoutSnapshot layout, MotorbikeSnapshot motorbike,
-        String name, Conditions conditions, String notes, Instant startedAt, Instant endedAt,
+        String name, Conditions conditions, String notes, RecordingTimeZone timeZone, Instant startedAt, Instant endedAt,
         LapTiming timing, Instant createdAt, Instant updatedAt
     ) {
         this.id = id;
@@ -43,6 +45,7 @@ public final class Session {
         this.name = name;
         this.conditions = conditions;
         this.notes = notes;
+        this.timeZone = timeZone;
         this.startedAt = startedAt;
         this.endedAt = endedAt;
         this.timing = timing;
@@ -50,10 +53,15 @@ public final class Session {
         this.updatedAt = updatedAt;
     }
 
-    /** Sesión recién subida por el logger: se cronometra ya. */
+    /**
+     * Sesión recién subida por el logger: se cronometra ya.
+     *
+     * @param timeZone zona horaria del móvil al empezar a grabar; {@code null} si la app no la
+     *                 envía o no era válida (R16)
+     */
     public static Session record(
         SessionId id, RiderId riderId, LayoutSnapshot layout, MotorbikeSnapshot motorbike,
-        String name, Conditions conditions, String notes, Telemetry telemetry, Instant now
+        String name, Conditions conditions, String notes, RecordingTimeZone timeZone, Telemetry telemetry, Instant now
     ) {
         if (id == null || riderId == null) throw new IllegalArgumentException("Session and rider ids are required");
         if (layout == null || motorbike == null) throw new IllegalArgumentException("Layout and motorbike are required");
@@ -62,15 +70,15 @@ public final class Session {
         return new Session(
             id, riderId, layout, motorbike,
             normalizedName(name, layout), conditions != null ? conditions : Conditions.UNKNOWN, normalizedNotes(notes),
-            telemetry.startedAt(), telemetry.endedAt(), timing, now, now);
+            timeZone, telemetry.startedAt(), telemetry.endedAt(), timing, now, now);
     }
 
     public static Session reconstitute(
         SessionId id, RiderId riderId, LayoutSnapshot layout, MotorbikeSnapshot motorbike,
-        String name, Conditions conditions, String notes, Instant startedAt, Instant endedAt,
+        String name, Conditions conditions, String notes, RecordingTimeZone timeZone, Instant startedAt, Instant endedAt,
         LapTiming timing, Instant createdAt, Instant updatedAt
     ) {
-        return new Session(id, riderId, layout, motorbike, name, conditions, notes, startedAt, endedAt, timing, createdAt, updatedAt);
+        return new Session(id, riderId, layout, motorbike, name, conditions, notes, timeZone, startedAt, endedAt, timing, createdAt, updatedAt);
     }
 
     // ── Comportamiento ──────────────────────────────────────────────────────────────────
@@ -108,13 +116,13 @@ public final class Session {
     }
 
     /**
-     * Rellena la velocidad de vueltas antiguas volviendo a cronometrar con el trazado
-     * <b>guardado</b> en la sesión (no el del catálogo): misma telemetría y misma geometría dan
-     * las mismas vueltas, ahora con velocidad. No es un cambio del piloto: {@code updatedAt} no
-     * se toca.
+     * Rellena la velocidad de las vueltas antiguas que no la tienen, <b>sin volver a
+     * cronometrar</b> (R14): las vueltas, sus tiempos y su validez no cambian, y las que ya
+     * tienen rango no se tocan. Usa el trazado guardado en la sesión. No es un cambio del piloto:
+     * {@code updatedAt} no se toca.
      */
     public void backfillLapSpeeds(Telemetry telemetry) {
-        this.timing = LapTimer.time(telemetry, layout.geometry()).timing();
+        this.timing = LapSpeedBackfill.fill(timing, telemetry, layout.geometry());
     }
 
     /** Cronometraje completo (con trazas por vuelta) a partir de la telemetría guardada. */
@@ -156,6 +164,7 @@ public final class Session {
     public String name() { return name; }
     public Conditions conditions() { return conditions; }
     public String notes() { return notes; }
+    public Optional<RecordingTimeZone> timeZone() { return Optional.ofNullable(timeZone); }
     public Instant startedAt() { return startedAt; }
     public Instant endedAt() { return endedAt; }
     public LapTiming timing() { return timing; }

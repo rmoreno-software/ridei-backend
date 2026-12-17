@@ -61,7 +61,7 @@ public class RecordSessionService implements RecordSessionUseCase {
 
         Session session = Session.record(
             command.sessionId(), command.riderId(), layout, motorbike,
-            command.name(), command.conditions(), command.notes(), telemetry, clock.instant());
+            command.name(), command.conditions(), command.notes(), command.timeZone(), telemetry, clock.instant());
         sessionRepository.save(session);
         telemetryRepository.save(session.id(), telemetry);
         return new RecordSessionResult(session, true);

@@ -66,8 +66,8 @@ public class BeanConfig {
 
     /** {@code ListSessionsUseCase} + {@code GetSessionUseCase}. */
     @Bean
-    public ListSessionsService listSessionsService(SessionRepositoryPort sessionRepository) {
-        return new ListSessionsService(sessionRepository);
+    public ListSessionsService listSessionsService(SessionRepositoryPort sessionRepository, TelemetryRepositoryPort telemetryRepository) {
+        return new ListSessionsService(sessionRepository, telemetryRepository);
     }
 
     /** {@code GetLapTraceUseCase} + {@code GetCornerAnalysisUseCase} + {@code GetReferenceLapUseCase}. */

@@ -20,6 +20,7 @@ import com.ridei.sessions.domain.model.LayoutId;
 import com.ridei.sessions.domain.model.LayoutSnapshot;
 import com.ridei.sessions.domain.model.MotorbikeId;
 import com.ridei.sessions.domain.model.MotorbikeSnapshot;
+import com.ridei.sessions.domain.model.RecordingTimeZone;
 import com.ridei.sessions.domain.model.RiderId;
 import com.ridei.sessions.domain.model.Session;
 import com.ridei.sessions.domain.model.SessionId;
@@ -94,6 +95,7 @@ class SessionPersistenceAdapter implements SessionRepositoryPort {
         e.temperatureCelsius = s.conditions().temperatureCelsius();
         e.trackCondition = s.conditions().trackCondition() != null ? s.conditions().trackCondition().name() : null;
         e.notes = s.notes();
+        e.timeZone = s.timeZone().map(RecordingTimeZone::id).orElse(null);
         e.reversedDirection = s.timing().reversedDirection();
         e.bestLapMs = s.bestLap().map(Lap::durationMillis).orElse(null);
         e.idealLapMs = s.idealLap().map(IdealLap::totalMillis).orElse(null);
@@ -114,6 +116,7 @@ class SessionPersistenceAdapter implements SessionRepositoryPort {
         e.validity = lap.validity().name();
         e.minSpeedKmh = lap.speedRange().map(SpeedRange::minKmh).orElse(null);
         e.maxSpeedKmh = lap.speedRange().map(SpeedRange::maxKmh).orElse(null);
+        e.hasStop = lap.hasStop();
         return e;
     }
 
@@ -130,10 +133,11 @@ class SessionPersistenceAdapter implements SessionRepositoryPort {
             e.temperatureCelsius, e.trackCondition != null ? TrackCondition.valueOf(e.trackCondition) : null);
         List<Lap> laps = e.laps.stream()
             .map(l -> new Lap(l.lapNumber, l.startedAt, l.durationMs, Arrays.asList(l.sectorMs), l.distanceM, LapValidity.valueOf(l.validity),
-                l.minSpeedKmh != null && l.maxSpeedKmh != null ? new SpeedRange(l.minSpeedKmh, l.maxSpeedKmh) : null))
+                l.minSpeedKmh != null && l.maxSpeedKmh != null ? new SpeedRange(l.minSpeedKmh, l.maxSpeedKmh) : null, l.hasStop))
             .toList();
         return Session.reconstitute(
             SessionId.of(e.id), RiderId.of(e.riderId), layout, motorbike, e.name, conditions, e.notes,
+            e.timeZone != null ? new RecordingTimeZone(e.timeZone) : null,
             e.startedAt, e.endedAt, new LapTiming(laps, e.sectorCount, e.reversedDirection), e.createdAt, e.updatedAt);
     }
 

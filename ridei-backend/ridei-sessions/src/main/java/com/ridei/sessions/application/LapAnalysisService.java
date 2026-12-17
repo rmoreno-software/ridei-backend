@@ -19,6 +19,7 @@ import com.ridei.sessions.domain.model.MotorbikeId;
 import com.ridei.sessions.domain.model.RiderId;
 import com.ridei.sessions.domain.model.Session;
 import com.ridei.sessions.domain.model.SessionId;
+import com.ridei.sessions.domain.model.Telemetry;
 import com.ridei.sessions.domain.port.out.SessionRepositoryPort;
 import com.ridei.sessions.domain.port.out.TelemetryRepositoryPort;
 import com.ridei.sessions.domain.service.CornerAnalyzer;
@@ -42,13 +43,20 @@ public class LapAnalysisService implements GetLapTraceUseCase, GetCornerAnalysis
     @Override
     @Transactional(readOnly = true)
     public LapTrace trace(RiderId riderId, SessionId sessionId, int lapNumber) {
-        return run(riderId, sessionId).trace(lapNumber).orElseThrow(LapNotFoundException::new);
+        // Orden de errores (D9): sesión ajena o inexistente (404), vuelta inexistente (404), sin muestras (422).
+        Session session = OwnedSessions.require(sessionRepository, riderId, sessionId);
+        session.timing().lap(lapNumber).orElseThrow(LapNotFoundException::new);
+        Telemetry telemetry = OwnedSessions.storedTelemetryOf(telemetryRepository, session);
+        return session.analyze(telemetry).trace(lapNumber).orElseThrow(LapNotFoundException::new);
     }
 
     @Override
     @Transactional(readOnly = true)
     public LapTrace idealTrace(RiderId riderId, SessionId sessionId) {
-        return run(riderId, sessionId).idealTrace().orElseThrow(NoValidLapsException::new);
+        // Orden de errores (D9): sesión ajena o inexistente (404), sin muestras (422), sin vuelta ideal (422).
+        Session session = OwnedSessions.require(sessionRepository, riderId, sessionId);
+        Telemetry telemetry = OwnedSessions.storedTelemetryOf(telemetryRepository, session);
+        return session.analyze(telemetry).idealTrace().orElseThrow(NoValidLapsException::new);
     }
 
     @Override

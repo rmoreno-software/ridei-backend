@@ -1,5 +1,6 @@
 package com.ridei.sessions.domain.service;
 
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -115,10 +116,21 @@ public final class PersonalRecords {
         Optional<HistoricIdealLap> ideal = latestSession == null
             ? Optional.empty()
             : historicIdeal(chronological, latestSession.layout().geometry());
+        Optional<SpeedRange> speed = SpeedRange.span(chronological.stream().flatMap(s -> s.timing().speedRange().stream()).toList());
         return Optional.of(new PersonalRecord(
             layout, motorbike, Optional.ofNullable(best), ideal, Optional.ofNullable(bestManual),
             chronological.size(), validLaps, group.manualTimes.size(), evolution,
-            SpeedRange.span(chronological.stream().flatMap(s -> s.timing().speedRange().stream()).toList())));
+            speed,
+            speed.flatMap(range -> maxSpeedReachedAt(chronological, range.maxKmh())),
+            chronological.stream().findFirst().map(Session::startedAt)));
+    }
+
+    /** Inicio de la sesión más antigua cuyo rango tiene esa máxima (desempate de C8). */
+    private static Optional<Instant> maxSpeedReachedAt(List<Session> chronological, double maxKmh) {
+        return chronological.stream()
+            .filter(s -> s.timing().speedRange().map(r -> r.maxKmh() == maxKmh).orElse(false))
+            .findFirst()
+            .map(Session::startedAt);
     }
 
     /** Solo sesiones con la misma geometría: si cambió la meta, los sectores ya no son comparables. */

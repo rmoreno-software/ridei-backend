@@ -81,7 +81,8 @@ class LapTimerTest {
         TelemetrySample.fromLogger(t0 - 100, 0.0, 0.0, 0.0, 5.0, null).ifPresent(raw::add);
         raw.addAll(clean);
 
-        assertThat(raw).hasSize(30 + clean.size());
+        // la precisión −1 ya no descarta la muestra (R4, C2): quedan las 60 marcas, sin velocidad
+        assertThat(raw).hasSize(60 + clean.size());
         assertThat(raw.get(0).speedMps()).isNull();
         assertThat(raw.get(0).leanDegrees()).isNull();
         LapTiming withMarkers = LapTimer.time(Telemetry.recorded(raw), GEOMETRY).timing();
@@ -202,10 +203,10 @@ class LapTimerTest {
     @Test
     void theSessionSpeedRangeOnlyCountsValidLaps() {
         var start = java.time.Instant.parse("2026-01-01T10:00:00Z");
-        Lap fast = new Lap(1, start, 100_000, List.of(100_000L), 4000, LapValidity.VALID, new SpeedRange(50, 220));
-        Lap slow = new Lap(2, start, 110_000, List.of(110_000L), 4000, LapValidity.VALID, new SpeedRange(45, 200));
-        Lap pits = new Lap(3, start, 200_000, List.of(200_000L), 5000, LapValidity.TOO_LONG, new SpeedRange(0, 230));
-        Lap old = new Lap(4, start, 105_000, List.of(105_000L), 4000, LapValidity.VALID, null);
+        Lap fast = new Lap(1, start, 100_000, List.of(100_000L), 4000, LapValidity.VALID, new SpeedRange(50, 220), false);
+        Lap slow = new Lap(2, start, 110_000, List.of(110_000L), 4000, LapValidity.VALID, new SpeedRange(45, 200), null);
+        Lap pits = new Lap(3, start, 200_000, List.of(200_000L), 5000, LapValidity.TOO_LONG, new SpeedRange(0, 230), true);
+        Lap old = new Lap(4, start, 105_000, List.of(105_000L), 4000, LapValidity.VALID, null, null);
 
         assertThat(new LapTiming(List.of(fast, slow, pits, old), 1, false).speedRange()).contains(new SpeedRange(45, 220));
         assertThat(new LapTiming(List.of(pits, old), 1, false).speedRange()).isEmpty();

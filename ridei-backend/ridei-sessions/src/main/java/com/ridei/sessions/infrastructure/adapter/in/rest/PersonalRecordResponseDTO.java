@@ -19,8 +19,12 @@ import com.ridei.sessions.domain.model.TimeSource;
  *                   geometría; {@code null} si no hay vueltas con todos los sectores. Solo GPS
  * @param bestManual "Mejor manual ✎"; {@code null} si no hay tiempos manuales
  * @param evolution  sesiones GPS y tiempos manuales, del más antiguo al más reciente
- * @param speed      mínima y máxima entre las vueltas válidas de todas las sesiones GPS;
- *                   {@code null} si no hay
+ * @param speed      de la mínima más baja a la máxima más alta de los rangos de sesión (vueltas
+ *                   válidas sin parada) de todas las sesiones GPS; {@code null} si no hay
+ * @param maxSpeedReachedAt     inicio de la sesión más antigua en que se hizo {@code speed.maxKmh}
+ *                              (desempate de la velocidad máxima, C8); {@code null} sin {@code speed}
+ * @param firstSessionStartedAt inicio de la sesión GPS más antigua (último desempate);
+ *                              {@code null} si solo hay tiempos manuales
  */
 public record PersonalRecordResponseDTO(
     UUID venueId,
@@ -35,7 +39,9 @@ public record PersonalRecordResponseDTO(
     int validLapCount,
     int manualTimeCount,
     List<EvolutionDTO> evolution,
-    SpeedRangeDTO speed
+    SpeedRangeDTO speed,
+    Instant maxSpeedReachedAt,
+    Instant firstSessionStartedAt
 ) {
     public record RecordLapDTO(UUID sessionId, int lap, long timeMillis, Instant date) {}
 
@@ -75,7 +81,9 @@ public record PersonalRecordResponseDTO(
             r.validLapCount(),
             r.manualTimeCount(),
             r.evolution().stream().map(PersonalRecordResponseDTO::evolution).toList(),
-            SpeedRangeDTO.fromDomain(r.speed()));
+            SpeedRangeDTO.fromDomain(r.speed()),
+            r.maxSpeedReachedAt().orElse(null),
+            r.firstSessionStartedAt().orElse(null));
     }
 
     private static EvolutionDTO evolution(PersonalRecord.EvolutionPoint point) {

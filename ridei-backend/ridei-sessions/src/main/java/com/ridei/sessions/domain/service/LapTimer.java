@@ -2,7 +2,9 @@ package com.ridei.sessions.domain.service;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.DoubleSummaryStatistics;
 import java.util.List;
+import java.util.OptionalDouble;
 
 import com.ridei.sessions.domain.model.Gate;
 import com.ridei.sessions.domain.model.Lap;
@@ -74,6 +76,8 @@ public final class LapTimer {
         final Vector[] plane;
         final double[] traveled;
         final double length;
+        /** Velocidad de cada muestra, picos de GPS y paradas (R1–R3, R24). No cambia el cronometraje. */
+        final SpeedProfile profile;
 
         Track(Telemetry telemetry, TrackGeometry geometry) {
             this.geometry = geometry;
@@ -86,6 +90,7 @@ public final class LapTimer {
                 plane[i] = projection.toPlane(samples.get(i).position());
                 traveled[i] = i == 0 ? 0 : traveled[i - 1] + step(i);
             }
+            this.profile = new SpeedProfile(samples, plane, traveled);
         }
 
         /**
@@ -103,22 +108,31 @@ public final class LapTimer {
             return plane[i].minus(plane[i - 1]).length();
         }
 
-        /** Velocidad GPS (km/h) si el logger la envía; si no, diferencia centrada de las posiciones. */
+        /**
+         * Velocidad bruta (km/h): GPS si el logger la envía; si no, diferencia centrada de las
+         * posiciones, también si es un pico. La usan la comparación y las curvas.
+         */
         double speedKmh(int i) {
-            Double reported = samples.get(i).speedMps();
-            if (reported != null) return reported * MPS_TO_KMH;
-            int a = Math.max(0, i - 1);
-            int b = Math.min(samples.size() - 1, i + 1);
-            long dt = samples.get(b).timeMillis() - samples.get(a).timeMillis();
-            return dt <= 0 ? 0 : (traveled[b] - traveled[a]) / (dt / 1000.0) * MPS_TO_KMH;
+            return profile.rawKmh(i);
         }
 
-        /** Velocidad en un paso por puerta, interpolada entre las dos muestras del tramo. */
+        /** Velocidad bruta en un paso por puerta, interpolada entre las dos muestras del tramo. */
         double speedKmh(Event event) {
             int s = event.segment();
-            double f = (event.traveledMeters() - traveled[s]) / Math.max(1e-9, traveled[s + 1] - traveled[s]);
-            f = Math.max(0, Math.min(1, f));
+            double f = fraction(event);
             return speedKmh(s) + f * (speedKmh(s + 1) - speedKmh(s));
+        }
+
+        /** Velocidad plausible en un paso por puerta (sin picos, R3); vacía si las dos muestras lo son. */
+        OptionalDouble plausibleKmh(Event event) {
+            return profile.plausibleKmhBetween(event.segment(), fraction(event));
+        }
+
+        /** Posición del paso dentro del tramo entre sus dos muestras, de 0 a 1. */
+        double fraction(Event event) {
+            int s = event.segment();
+            double f = (event.traveledMeters() - traveled[s]) / Math.max(1e-9, traveled[s + 1] - traveled[s]);
+            return Math.max(0, Math.min(1, f));
         }
 
         PlanarProjection projection() {
@@ -197,6 +211,7 @@ public final class LapTimer {
                 sectors.add(timed ? Math.round(to.timeMillis()) - Math.round(from.timeMillis()) : null);
             }
             double distance = end.traveledMeters() - start.traveledMeters();
+            SpeedRange speed = speedRange(boundaries);
             return new Lap(
                 number,
                 Instant.ofEpochMilli(Math.round(start.timeMillis())),
@@ -204,30 +219,26 @@ public final class LapTimer {
                 sectors,
                 distance,
                 validity(distance, start, end),
-                speedRange(boundaries));
+                speed,
+                speed == null ? null : profile.hasStop(start.timeMillis(), end.timeMillis()));
         }
 
         /**
          * Mínima y máxima de los mismos puntos que forman la traza de la vuelta (pasos por puerta
-         * interpolados y muestras de dentro), redondeadas a 0,1 km/h como en la traza.
+         * interpolados y muestras de dentro), sin los picos de GPS y redondeadas a 0,1 km/h como
+         * en la traza. {@code null} si ningún punto es plausible (no debería pasar).
          */
         private SpeedRange speedRange(Event[] boundaries) {
             Event start = boundaries[0];
             Event end = boundaries[boundaries.length - 1];
-            double min = Double.MAX_VALUE;
-            double max = 0;
+            DoubleSummaryStatistics speeds = new DoubleSummaryStatistics();
             for (Event boundary : boundaries) {
-                if (boundary == null) continue;
-                double v = speedKmh(boundary);
-                min = Math.min(min, v);
-                max = Math.max(max, v);
+                if (boundary != null) plausibleKmh(boundary).ifPresent(speeds);
             }
             for (int i = start.segment() + 1; i <= end.segment(); i++) {
-                double v = speedKmh(i);
-                min = Math.min(min, v);
-                max = Math.max(max, v);
+                profile.plausibleKmh(i).ifPresent(speeds);
             }
-            return new SpeedRange(roundSpeed(min), roundSpeed(max));
+            return speeds.getCount() == 0 ? null : new SpeedRange(roundSpeed(speeds.getMin()), roundSpeed(speeds.getMax()));
         }
 
         private LapValidity validity(double distance, Event start, Event end) {

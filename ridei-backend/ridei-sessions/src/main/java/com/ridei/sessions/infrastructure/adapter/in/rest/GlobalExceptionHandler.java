@@ -24,6 +24,7 @@ import com.ridei.sessions.domain.exception.ManualLapTimeIdConflictException;
 import com.ridei.sessions.domain.exception.ManualLapTimeNotFoundException;
 import com.ridei.sessions.domain.exception.MotorbikeNotFoundException;
 import com.ridei.sessions.domain.exception.NoValidLapsException;
+import com.ridei.sessions.domain.exception.SessionHasNoSamplesException;
 import com.ridei.sessions.domain.exception.SessionIdConflictException;
 import com.ridei.sessions.domain.exception.SessionNotFoundException;
 import com.ridei.sessions.infrastructure.adapter.in.rest.exception.ApiError;
@@ -55,7 +56,8 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
-    @ExceptionHandler({LayoutNotFoundException.class, MotorbikeNotFoundException.class, LayoutNotTimeableException.class, NoValidLapsException.class})
+    @ExceptionHandler({LayoutNotFoundException.class, MotorbikeNotFoundException.class, LayoutNotTimeableException.class, NoValidLapsException.class,
+        SessionHasNoSamplesException.class})
     public ResponseEntity<ApiError> handleUnprocessable(RuntimeException ex) {
         return error(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
     }

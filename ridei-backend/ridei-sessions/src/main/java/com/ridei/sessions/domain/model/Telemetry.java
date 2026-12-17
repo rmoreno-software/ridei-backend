@@ -8,8 +8,9 @@ import java.util.List;
 
 /**
  * Registro completo de una tanda: muestras ordenadas por tiempo, sin instantes repetidos y sin
- * las de precisión demasiado mala. Se guarda aparte de la sesión (es grande) para poder
- * recalcular las vueltas si cambia la meta.
+ * las de precisión declarada de más de 25 m (R4). Las de precisión desconocida, también la −1 de
+ * iOS sin señal, se conservan. Se guarda aparte de la sesión (es grande) para poder recalcular las
+ * vueltas si cambia la meta.
  */
 public final class Telemetry {
 

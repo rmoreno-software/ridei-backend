@@ -101,8 +101,9 @@ class ManualLapTimeUseCasesTest {
         manage = new ManualLapTimesService(manualTimes);
         preview = new PreviewManualTimesImportService(catalog, clock);
         records = new PersonalRecordsService(sessions, manualTimes);
-        listSessions = new ListSessionsService(sessions);
-        recordSession = new RecordSessionService(sessions, new InMemoryTelemetry(), layouts, garage, clock);
+        InMemoryTelemetry telemetry = new InMemoryTelemetry();
+        listSessions = new ListSessionsService(sessions, telemetry);
+        recordSession = new RecordSessionService(sessions, telemetry, layouts, garage, clock);
     }
 
     @Test
@@ -206,7 +207,7 @@ class ManualLapTimeUseCasesTest {
     @Test
     void recordsKeepGpsAndManualApartAndExistWithOnlyManualTimes() {
         Session gps = recordSession.record(new RecordSessionCommand(SessionId.newId(), ROGER, LAYOUT.venueId(), LAYOUT.layoutId(),
-            R6.motorbikeId(), "Tanda", Conditions.UNKNOWN, null, ride(3, PROFILE, 1, 2, false, 1))).session();
+            R6.motorbikeId(), "Tanda", Conditions.UNKNOWN, null, null, ride(3, PROFILE, 1, 2, false, 1))).session();
         // un manual más rápido que el GPS (crono aproximado) no le quita el récord a la sesión
         ManualLapTime fastManual = record.record(command(ManualLapTimeId.newId(), ROGER, LAYOUT.layoutId(), R6, LocalDate.of(2024, 5, 12), 10_000)).time();
         record.record(command(ManualLapTimeId.newId(), ROGER, LAYOUT.layoutId(), R6, LocalDate.of(2023, 3, 3), 109_800));

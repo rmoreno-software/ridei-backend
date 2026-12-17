@@ -11,7 +11,11 @@ import com.ridei.sessions.domain.model.Telemetry;
 import com.ridei.sessions.domain.port.out.SessionRepositoryPort;
 import com.ridei.sessions.domain.port.out.TelemetryRepositoryPort;
 
-/** Velocidad de vueltas antiguas: vuelve a cronometrar con el trazado guardado en la sesión. */
+/**
+ * Velocidad de vueltas antiguas (R14, C6): rellena solo las vueltas sin rango, <b>sin volver a
+ * cronometrar</b> (tiempos, validez y {@code updatedAt} no cambian). Una sesión sin muestras se
+ * queda pendiente y se reintenta en el siguiente arranque (R15).
+ */
 public class BackfillLapSpeedsService implements BackfillLapSpeedsUseCase {
 
     private final SessionRepositoryPort sessionRepository;

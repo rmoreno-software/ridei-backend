@@ -87,7 +87,9 @@ Pensado para el GPS de un móvil (1 Hz habitual, unos metros de error) y para lo
   límites son estables entre sesiones, que es lo que necesita la ideal histórica. Una puerta solo
   cuenta cerca de donde le toca (±15 % de la vuelta), para que las horquillas de Calafat no
   confundan. Si no se detecta una puerta, ese sector queda `null` y la vuelta no entra en la ideal.
-- **Fixes** con `accuracy` > 25 m se descartan.
+- **Fixes** con `accuracy` > 25 m se descartan. Los que no declaran precisión, o la declaran
+  negativa o no finita (`-1` de iOS sin señal), se conservan sin precisión (desde la v0.3 de
+  velocidad máxima; antes se descartaban).
 
 ### 2.2 Trazas por distancia
 
@@ -116,6 +118,38 @@ desplazado en el tiempo.
 
 A 1 Hz hay un punto cada ~40 m, así que los mínimos y los puntos de frenada son aproximados. La
 ficha de curva es fiable con 10 Hz o más.
+
+### 2.4 Velocidad: picos y paradas (`SpeedProfile`)
+
+Rango de velocidad (mínima y máxima) de cada vuelta, de la sesión y del récord. Todo el cálculo
+está en `SpeedProfile`, que construye `LapTimer.Track`. No cambia el cronometraje (pasos por meta,
+distancia ni validez).
+
+- **Velocidad bruta** de cada muestra: la Doppler × 3,6 si viene; si no, la que sale de las
+  posiciones (camino `i-1 → i → i+1` entre su tiempo). Es la que usan la comparación y las curvas.
+- **Picos** (solo en muestras **sin** Doppler; una velocidad Doppler siempre cuenta):
+  - *Alto*: la ventana de la muestra toca un salto de ida y vuelta (desviación
+    `d(j-1,j) + d(j,j+1) − d(j-1,j+1)` ≥ 5 m **y** ≥ 15 m/s, por segundo de ventana), que marca
+    `j-1`, `j` y `j+1`, o un tramo de más de 120 m/s, que marca sus dos muestras.
+  - *Bajo*: una muestra por debajo de 10 km/h dentro de una tirada lenta de menos de 5 s (el GPS
+    congelado que luego recupera la posición).
+- **Tiradas lentas y paradas**: sobre toda la grabación, saltándose los picos altos, las muestras
+  seguidas por debajo de 10 km/h (con 0,001 de tolerancia por el `float` del `TelemetryCodec`).
+  Una tirada de **5 s o más** (de la primera a la última muestra) es una **parada**. Una vuelta
+  tiene parada si el intervalo de la parada se cruza con el suyo, también si la parada cruza la
+  meta.
+- **Velocidad plausible**: la bruta, salvo en los picos, que no tienen. En un paso por meta o por
+  puerta se interpola entre las dos muestras; si una es pico se usa la de la otra, y si lo son las
+  dos el paso queda sin velocidad.
+- **Rango de vuelta** (`Lap.speed`): de la velocidad plausible de los puntos de su traza (pasos por
+  puerta y muestras de dentro), redondeada a 0,1 km/h. Lo tienen también las vueltas no válidas y
+  las que tienen parada. `Lap.hasStop`: `true`/`false`; `null` si el rango se calculó antes de la
+  v0.3 (cuenta como sin parada).
+- **Rango de sesión** (y del récord): solo de las vueltas **válidas y sin parada**.
+- **Rellenar sesiones antiguas** (`LapSpeedBackfill`, al arrancar): solo las vueltas sin rango y
+  **sin volver a cronometrar**. El rango sale de las muestras entre el inicio y el final guardados
+  y de la velocidad en esos dos instantes, interpolada por tiempo. Las vueltas que ya tienen rango
+  (también las de antes de la v0.3) no se tocan hasta que el piloto recalcula.
 
 ## 3. API
 
@@ -153,6 +187,7 @@ Content-Type: application/json
   "name": "Tanda tarde",
   "conditions": { "temperatureCelsius": 24, "trackCondition": "DRY" },
   "notes": null,
+  "timeZone": "Europe/Madrid",
   "samples": [
     { "t": 1795521600000, "lat": 40.9322170, "lon": 0.8394240, "speed": 41.2, "accuracy": 3.5, "lean": -12.0 },
     …
@@ -170,9 +205,12 @@ Content-Type: application/json
 
 Entre 10 y 250 000 muestras por sesión y 6 h como máximo. No importa el orden: se ordenan y se
 quitan los duplicados. El backend tolera lo que los móviles marcan como no válido: una velocidad
-negativa (`-1` en iOS) o fuera de rango se ignora, igual que una inclinación fuera de rango. Un fix
-sin `t`, `lat` o `lon`, en `(0, 0)` o con `accuracy` negativa se descarta. Ninguno de estos casos
-rechaza la sesión. Calafat es `venueId 10000000-…-0009`, `layoutId 30000000-…-0006`
+negativa (`-1` en iOS) o fuera de rango se ignora, igual que una inclinación fuera de rango, y una
+`accuracy` negativa o no finita cuenta como desconocida (se conserva el fix). Un fix sin `t`, `lat`
+o `lon`, o en `(0, 0)`, se descarta. Ninguno de estos casos rechaza la sesión. `timeZone` es la zona
+horaria (tzdb, p. ej. `Europe/Madrid`) del móvil al empezar a grabar, para el día de rodada. Es
+opcional: si falta, está vacía, pasa de 64 caracteres o no es una zona de la tzdb, la sesión se
+guarda sin zona. Calafat es `venueId 10000000-…-0009`, `layoutId 30000000-…-0006`
 (Principal). El trazado *Corto* no tiene meta ni dibujo, así que devuelve `422`.
 
 Respuesta (detalle de sesión, también en `GET /{id}`):
@@ -180,6 +218,7 @@ Respuesta (detalle de sesión, también en `GET /{id}`):
 ```json
 {
   "id": "…", "name": "Tanda tarde", "startedAt": "…", "endedAt": "…",
+  "timeZone": "Europe/Madrid", "hasStoredSamples": true,
   "venue": { "id": "…", "name": "Circuit de Calafat" }, "trackName": "Velocidad",
   "layout": { "id": "…", "name": "Principal", "lengthMeters": 3240, "sectorCount": 4, "reversedDirection": false },
   "motorbike": { "id": "…", "name": "Yamaha R6", "category": "…", "categoryGroup": "ASPHALT" },
@@ -193,20 +232,20 @@ Respuesta (detalle de sesión, también en `GET /{id}`):
     { "number": 8, "startedAt": "…", "timeMillis": 102318,
       "sectorsMillis": [24110, 31880, 27450, 18878], "bestSectors": [false, false, true, true],
       "distanceMeters": 3236, "validity": "VALID", "best": true, "deltaToBestMillis": 0,
-      "speed": { "minKmh": 63.0, "maxKmh": 236.9 } }
+      "speed": { "minKmh": 63.0, "maxKmh": 236.9 }, "hasStop": false }
   ]
 }
 ```
 
-`speed` (km/h) de cada vuelta se calcula al cronometrar con los mismos puntos que su traza (`minSpeedKmh`/`maxSpeedKmh` de `/laps/{n}/trace`). El de la sesión es la mínima y la máxima **solo de las vueltas válidas** (una vuelta con paso por boxes bajaría la mínima casi a cero). Es `null` en las vueltas cronometradas antes de la migración V3 y en sesiones sin vueltas válidas; recalcular la sesión lo rellena. La lista (`GET /sessions`) también lleva el `speed` de cada sesión.
+`speed` (km/h) de cada vuelta se calcula al cronometrar con los mismos puntos que su traza (`minSpeedKmh`/`maxSpeedKmh` de `/laps/{n}/trace`), sin los picos de GPS (§2.4). El de la sesión es la mínima y la máxima **solo de las vueltas válidas y sin parada** (`hasStop`; una vuelta con paso por boxes bajaría la mínima casi a cero). El de la vuelta es `null` solo en vueltas cronometradas antes de la migración V3 que aún no se han podido rellenar (se rellenan al arrancar el servicio, §2.4); el de la sesión, también si ninguna vuelta válida sin parada tiene rango. `hasStop` es `null` si el rango se calculó antes de la v0.3. `hasStoredSamples` dice si se puede recalcular y pedir las trazas. `timeZone` es `null` si la sesión se subió sin zona. La lista (`GET /sessions`) también lleva el `speed` y el `timeZone` de cada sesión.
 
 ### 3.2 Resto de respuestas (resumen)
 
 - **`/ideal-lap`**: `{timeMillis, bestLapNumber, bestLapMillis, gainMillis, sectors:[{index, fromMeters, toMeters, timeMillis, fromLap, gainVsBestLapMillis}]}`.
-- **`/laps/{n}/trace`** y **`/ideal-lap/trace`**: `{lap, timeMillis, lengthMeters, minSpeedKmh, maxSpeedKmh, points:[{d, t, v, lat, lon, lean}]}`. `d` es la distancia en m, `t` los ms desde la meta y `v` los km/h. `lap = 0` es la ideal.
+- **`/laps/{n}/trace`** y **`/ideal-lap/trace`**: `{lap, timeMillis, lengthMeters, minSpeedKmh, maxSpeedKmh, points:[{d, t, v, lat, lon, lean}]}`. `d` es la distancia en m, `t` los ms desde la meta y `v` los km/h. `lap = 0` es la ideal. `v` es `null` en un punto que es un pico de GPS (§2.4), y `minSpeedKmh`/`maxSpeedKmh` salen de los `v` no nulos (`null` si no hay ninguno).
 - **`/laps/{n}/comparison`**: `{lap, lapTimeMillis, referenceLap, referenceTimeMillis, finalDeltaMillis, lengthMeters, points:[{d, v, refV, delta}]}`. Un `delta` positivo es que vas por detrás.
 - **`/corners`**: `{referenceLap, totalRecoverableMillis, ranking:[4, 7, …], corners:[{number, label:"T4", direction, apexDistanceMeters, apex, zoneStartMeters, zoneEndMeters, bestPassLap, bestLapLossMillis, averageLossMillis, cause, bestLapPass, bestPass, passes:[{lap, timeMillis, entrySpeedKmh, minSpeedKmh, exitSpeedKmh, brakingMetersBeforeApex, maxLeanDegrees}]}]}`.
-- **`/records`**: `[{venueId, venueName, layoutId, layoutName, motorbike, bestLap:{sessionId, lap, timeMillis, date}, idealLap:{timeMillis, sectors:[{index, timeMillis, sessionId, lap}]}, bestManual:{manualTimeId, timeMillis, precision, date, source}, sessionCount, validLapCount, manualTimeCount, evolution:[{source, sessionId, manualTimeId, startedAt, date, bestLapMillis, precision}], speed:{minKmh, maxKmh}}]`. `speed` es la mínima y la máxima de las vueltas válidas de todas las sesiones GPS de ese trazado con esa moto (`null` si no hay). Las vueltas guardadas antes de calcular la velocidad la reciben al arrancar el servicio (`LapSpeedBackfillRunner`): se vuelven a cronometrar con el trazado guardado en la sesión, así que los tiempos no cambian.
+- **`/records`**: `[{venueId, venueName, layoutId, layoutName, motorbike, bestLap:{sessionId, lap, timeMillis, date}, idealLap:{timeMillis, sectors:[{index, timeMillis, sessionId, lap}]}, bestManual:{manualTimeId, timeMillis, precision, date, source}, sessionCount, validLapCount, manualTimeCount, evolution:[{source, sessionId, manualTimeId, startedAt, date, bestLapMillis, precision}], speed:{minKmh, maxKmh}, maxSpeedReachedAt, firstSessionStartedAt}]`. `speed` es la mínima y la máxima de los rangos de sesión (vueltas válidas sin parada) de todas las sesiones GPS de ese trazado con esa moto, sea cual sea su geometría (`null` si no hay). Para desempatar la velocidad máxima en la app: `maxSpeedReachedAt` es el `startedAt` de la sesión más antigua cuyo rango tiene esa máxima (`null` si y solo si `speed` lo es) y `firstSessionStartedAt` el de la sesión GPS más antigua (`null` si solo hay tiempos manuales). Las vueltas guardadas antes de calcular la velocidad la reciben al arrancar el servicio (`LapSpeedBackfillRunner`), sin volver a cronometrar (§2.4).
   Hay un récord por (trazado, moto) con alguna vuelta GPS válida **o** algún tiempo manual, así que
   `bestLap` e `idealLap` pueden ser `null` (solo manuales) y `bestManual` es `null` si no hay
   manuales. `evolution` mezcla las dos fuentes (`source` `GPS` / `MANUAL`) por fecha; los manuales
@@ -221,7 +260,7 @@ Respuesta (detalle de sesión, también en `GET /{id}`):
 | `401` | sin token, o token revocado según circuits o garage |
 | `404` | sesión, vuelta o tiempo manual inexistente (o de otro piloto) |
 | `409` | `sessionId` o id de tiempo manual usado por otro piloto; modificación concurrente. Dos subidas simultáneas del mismo piloto con el mismo id se resuelven como un reintento (`200`) |
-| `422` | moto que no está en tu garaje, trazado inexistente, trazado sin meta o dibujo (solo GPS), sesión sin vueltas válidas (ideal, curvas, comparación) |
+| `422` | moto que no está en tu garaje, trazado inexistente, trazado sin meta o dibujo (solo GPS), sesión sin vueltas válidas (ideal, curvas, comparación). `"Session has no stored samples"`: recalcular o pedir `/laps/{n}/trace` o `/ideal-lap/trace` de una sesión sin muestras guardadas. Se comprueba antes de llamar a circuits; en `/laps/{n}/trace`, después del `404` de la vuelta. La comparación, las curvas y `/reference-lap` sin muestras siguen dando `500` |
 | `503` | circuits o garage no responden al subir, recalcular, apuntar o importar. La app debe reintentar la subida más tarde con el mismo id |
 
 ## 4. Persistencia
@@ -234,6 +273,9 @@ Respuesta (detalle de sesión, también en `GET /{id}`):
 - `manual_lap_time` (`V2`): tiempos manuales, con el trazado y la moto congelados como en
   `riding_session` pero sin geometría. `lap_date DATE`, `lap_precision`, `time_source`,
   `other_laps_ms BIGINT[]`.
+- `V3`: `session_lap.min_speed_kmh`/`max_speed_kmh` (rango de cada vuelta).
+- `V4`: `session_lap.has_stop BOOLEAN` (nulo = rango de antes de la v0.3 o sin rango) y
+  `riding_session.time_zone VARCHAR(64)` (zona tzdb de grabación, nula si no llegó).
 - `session_telemetry`: muestras en binario comprimido (`TelemetryCodec`, `ridei-bin-v1`, unos 21
   bytes por muestra). Una tanda de 30 min a 10 Hz ocupa ~380 KB.
 

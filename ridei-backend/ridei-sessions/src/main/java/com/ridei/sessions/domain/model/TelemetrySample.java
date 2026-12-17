@@ -21,8 +21,9 @@ public record TelemetrySample(
     /**
      * Desde lo que envía el logger, tolerante con lo que los móviles marcan como "no válido":
      * iOS da {@code speed = -1} y precisión negativa sin un fix válido (típico parado en el box
-     * al empezar a grabar). Un campo opcional inválido se ignora; un fix inválido se descarta
-     * (vacío), en vez de rechazar toda la sesión.
+     * al empezar a grabar). Un campo opcional inválido se ignora (la precisión negativa o no
+     * finita pasa a desconocida, R4); un fix inválido se descarta (vacío), en vez de rechazar
+     * toda la sesión.
      */
     public static java.util.Optional<TelemetrySample> fromLogger(
         Long timeMillis, Double latitude, Double longitude, Double speedMps, Double accuracyMeters, Double leanDegrees
@@ -32,10 +33,10 @@ public record TelemetrySample(
             return java.util.Optional.empty();
         }
         if (latitude == 0 && longitude == 0) return java.util.Optional.empty();
-        if (accuracyMeters != null && (!Double.isFinite(accuracyMeters) || accuracyMeters < 0)) return java.util.Optional.empty();
+        Double accuracy = accuracyMeters != null && Double.isFinite(accuracyMeters) && accuracyMeters >= 0 ? accuracyMeters : null;
         Double speed = speedMps != null && Double.isFinite(speedMps) && speedMps >= 0 && speedMps <= MAX_SPEED_MPS ? speedMps : null;
         Double lean = leanDegrees != null && Double.isFinite(leanDegrees) && Math.abs(leanDegrees) <= 90 ? leanDegrees : null;
-        return java.util.Optional.of(new TelemetrySample(timeMillis, GeoPoint.of(latitude, longitude), speed, accuracyMeters, lean));
+        return java.util.Optional.of(new TelemetrySample(timeMillis, GeoPoint.of(latitude, longitude), speed, accuracy, lean));
     }
 
     public TelemetrySample {

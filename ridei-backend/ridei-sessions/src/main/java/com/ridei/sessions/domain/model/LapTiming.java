@@ -30,11 +30,16 @@ public record LapTiming(List<Lap> laps, int sectorCount, boolean reversedDirecti
     }
 
     /**
-     * Velocidad mínima y máxima de la tanda, solo entre las vueltas válidas: una vuelta con paso
-     * por boxes llevaría la mínima casi a cero. Vacío si ninguna vuelta válida la tiene.
+     * Velocidad mínima y máxima de la tanda, solo entre las vueltas válidas y sin parada (R8,
+     * R24): una vuelta con paso por boxes llevaría la mínima casi a cero. Una parada desconocida
+     * ({@code hasStop} nulo, vueltas antiguas) cuenta como sin parada. Vacío si ninguna vuelta que
+     * cuente tiene rango.
      */
     public Optional<SpeedRange> speedRange() {
-        return SpeedRange.span(validLaps().stream().flatMap(l -> l.speedRange().stream()).toList());
+        return SpeedRange.span(laps.stream()
+            .filter(Lap::countsForSessionSpeed)
+            .flatMap(l -> l.speedRange().stream())
+            .toList());
     }
 
     /** Mejor tiempo de cada sector entre las vueltas válidas. */

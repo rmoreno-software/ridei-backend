@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.ridei.sessions.application.LapReference;
 import com.ridei.sessions.application.ListSessionsQuery;
-import com.ridei.sessions.application.SessionSummary;
+import com.ridei.sessions.application.SessionDetail;
 import com.ridei.sessions.application.port.in.DeleteSessionUseCase;
 import com.ridei.sessions.application.port.in.EditSessionUseCase;
 import com.ridei.sessions.application.port.in.GetCornerAnalysisUseCase;
@@ -100,15 +100,15 @@ public class SessionController {
             // viaja): la segunda choca con la clave primaria al confirmar. Es un reintento más.
             created = false;
         }
-        SessionSummary summary;
+        SessionDetail detail;
         try {
-            summary = getSession.get(rider, id);
+            detail = getSession.get(rider, id);
         } catch (SessionNotFoundException e) {
             if (!created) throw new SessionIdConflictException();
             throw e;
         }
         return ResponseEntity.status(created ? HttpStatus.CREATED : HttpStatus.OK)
-            .body(SessionDetailResponseDTO.fromSummary(summary));
+            .body(SessionDetailResponseDTO.fromDetail(detail));
     }
 
     @Operation(summary = "My sessions", description = "Most recent first. Optional filters: motorbikeId, layoutId, categoryGroup (ASPHALT, MIXED, OFF_ROAD).")
@@ -157,7 +157,7 @@ public class SessionController {
     @Operation(summary = "Session summary with laps and sectors")
     @GetMapping("/{sessionId}")
     public SessionDetailResponseDTO get(@PathVariable String sessionId, Authentication authentication) {
-        return SessionDetailResponseDTO.fromSummary(getSession.get(rider(authentication), SessionId.of(sessionId)));
+        return SessionDetailResponseDTO.fromDetail(getSession.get(rider(authentication), SessionId.of(sessionId)));
     }
 
     @Operation(summary = "Edit name, conditions or notes")
@@ -168,14 +168,14 @@ public class SessionController {
         Authentication authentication
     ) {
         Session session = editSession.edit(dto.toCommand(rider(authentication), SessionId.of(sessionId)));
-        return SessionDetailResponseDTO.fromSummary(getSession.get(rider(authentication), session.id()));
+        return SessionDetailResponseDTO.fromDetail(getSession.get(rider(authentication), session.id()));
     }
 
-    @Operation(summary = "Re-time the session", description = "Re-times the stored telemetry with the layout's current finish line and drawing from the circuits catalog (e.g. after correcting the finish line).")
+    @Operation(summary = "Re-time the session", description = "Re-times the stored telemetry with the layout's current finish line and drawing from the circuits catalog (e.g. after correcting the finish line), and recomputes every lap's speed range and stop. 422 \"Session has no stored samples\" if the session has no stored samples (checked before calling circuits).")
     @PostMapping("/{sessionId}/recalculate")
     public SessionDetailResponseDTO recalculate(@PathVariable String sessionId, Authentication authentication) {
         Session session = recalculateSession.recalculate(rider(authentication), SessionId.of(sessionId));
-        return SessionDetailResponseDTO.fromSummary(getSession.get(rider(authentication), session.id()));
+        return SessionDetailResponseDTO.fromDetail(getSession.get(rider(authentication), session.id()));
     }
 
     @DeleteMapping("/{sessionId}")
