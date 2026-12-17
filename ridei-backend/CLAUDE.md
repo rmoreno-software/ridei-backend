@@ -24,6 +24,10 @@ docker compose up -d                       # Postgres 16 (ridei-postgres :5432, 
 - There is no linter configured.
 - Tests are plain JUnit 5 + AssertJ + Mockito unit tests (no Spring context, no DB) for domain models and application services; see `docs/testing.md`. Exception: `ridei-circuits` also has `@WebMvcTest` slices (`*Test`) and Testcontainers/PostGIS integration tests (`*IT`, run by failsafe in `verify` — **`./mvnw verify` needs Docker**). Coverage is still small — controllers, persistence and R2 adapters are untested. After moving/renaming packages run `./mvnw clean verify`, since stale classes in `target/` can hide broken imports.
 
+## Feature workflow (specs first)
+
+Functional specs and API contracts live in the sibling repo `ridei-specs` (`C:/Users/Roger/Documents/SoftwareProjects/GITHUB/ridei-specs`), one folder per feature; see its `docs/FLUX.md`. New work goes spec → approved contract → `/pla <slug>` → `/aprova-pla <slug>` (human only) → `/implementa <slug>` → `/verifica <slug>`. Tests cite the acceptance-criterion ID (`PREFIX-NN`) in their `@DisplayName`. If the code needs something the spec or contract does not say, stop and ask instead of deciding.
+
 ## Architecture
 
 ### Modules
