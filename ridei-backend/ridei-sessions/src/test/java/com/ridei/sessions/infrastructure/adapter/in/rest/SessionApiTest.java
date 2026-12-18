@@ -11,7 +11,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,7 +44,13 @@ import com.ridei.sessions.domain.exception.SessionNotFoundException;
 import com.ridei.sessions.domain.model.Conditions;
 import com.ridei.sessions.domain.model.Lap;
 import com.ridei.sessions.domain.model.LapTiming;
+import com.ridei.sessions.domain.model.LapTimePrecision;
 import com.ridei.sessions.domain.model.LapTrace;
+import com.ridei.sessions.domain.model.ManualLapTimeId;
+import com.ridei.sessions.domain.model.PersonalRecord;
+import com.ridei.sessions.domain.model.PersonalRecord.ManualBest;
+import com.ridei.sessions.domain.model.PersonalRecord.RecordLap;
+import com.ridei.sessions.domain.model.TimeSource;
 import com.ridei.sessions.domain.model.LapTrace.TracePoint;
 import com.ridei.sessions.domain.model.LapValidity;
 import com.ridei.sessions.domain.model.MotorbikeId;
@@ -186,6 +194,34 @@ class SessionApiTest {
                 .andExpect(jsonPath("$.status").value(422))
                 .andExpect(jsonPath("$.message").value("Session has no stored samples"));
         }
+    }
+
+    @Test
+    @DisplayName("VEL-11 / VEL-29 — /records: maxSpeedReachedAt y firstSessionStartedAt en ISO-8601 UTC, y null explícito con solo tiempos manuales")
+    void recordsTieBreakFields() throws Exception {
+        PersonalRecord gps = new PersonalRecord(SpeedFixture.LAYOUT.ref(), BIKE,
+            Optional.of(new RecordLap(SESSION_ID, 1, 112_000, Instant.parse("2026-05-10T10:16:00Z"))),
+            Optional.empty(), Optional.empty(), 2, 5, 0, List.of(),
+            Optional.of(new SpeedRange(80, 240)),
+            Optional.of(Instant.parse("2026-05-10T10:15:00Z")),
+            Optional.of(Instant.parse("2026-03-01T09:00:00Z")));
+        PersonalRecord manualOnly = new PersonalRecord(SpeedFixture.LAYOUT.ref(), BIKE,
+            Optional.empty(), Optional.empty(),
+            Optional.of(new ManualBest(ManualLapTimeId.newId(), 105_300, LapTimePrecision.TENTHS, LocalDate.of(2024, 5, 12), TimeSource.LAPTIMER)),
+            0, 0, 1, List.of(), Optional.empty(), Optional.empty(), Optional.empty());
+        when(personalRecords.records(any(), any(), any())).thenReturn(List.of(gps, manualOnly));
+
+        mvc.perform(get(SESSIONS + "/records").header(HttpHeaders.AUTHORIZATION, TestTokens.rider()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].speed.maxKmh").value(240.0))
+            .andExpect(jsonPath("$[0].maxSpeedReachedAt").value("2026-05-10T10:15:00Z"))
+            .andExpect(jsonPath("$[0].firstSessionStartedAt").value("2026-03-01T09:00:00Z"))
+            .andExpect(jsonPath("$[1]", hasKey("speed")))
+            .andExpect(jsonPath("$[1].speed").value(nullValue()))
+            .andExpect(jsonPath("$[1]", hasKey("maxSpeedReachedAt")))
+            .andExpect(jsonPath("$[1].maxSpeedReachedAt").value(nullValue()))
+            .andExpect(jsonPath("$[1]", hasKey("firstSessionStartedAt")))
+            .andExpect(jsonPath("$[1].firstSessionStartedAt").value(nullValue()));
     }
 
     private static Session session(RecordingTimeZone timeZone, Lap... laps) {

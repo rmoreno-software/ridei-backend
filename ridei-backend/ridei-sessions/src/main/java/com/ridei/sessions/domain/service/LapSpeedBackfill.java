@@ -26,6 +26,7 @@ public final class LapSpeedBackfill {
     public static LapTiming fill(LapTiming timing, Telemetry telemetry, TrackGeometry geometry) {
         if (timing.laps().stream().noneMatch(lap -> lap.speed() == null)) return timing;
         // El Track solo da la distancia recorrida y el perfil de velocidad: no se cronometra.
+        // El sentido no importa: TrackGeometry.reversed() conserva path(0), el origen de la proyección.
         LapTimer.Track track = new LapTimer.Track(telemetry, geometry);
         List<Lap> laps = new ArrayList<>(timing.laps().size());
         for (Lap lap : timing.laps()) {

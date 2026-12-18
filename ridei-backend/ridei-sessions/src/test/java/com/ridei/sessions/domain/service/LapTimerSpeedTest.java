@@ -211,6 +211,22 @@ class LapTimerSpeedTest {
         assertThat(run.timing().speedRange()).hasValue(new SpeedRange(80.0, 250.0));
     }
 
+    @Test
+    @DisplayName("VEL-60 — el pico se salta y no corta la tirada: dos mitades de 3 s y 2 s forman una parada de 6 s")
+    void spikeDoesNotSplitTheStop() {
+        // 7 muestras a 6 km/h: la meta entre la 3.ª y la 4.ª; el salto en la 5.ª.
+        // Si el pico cortara la tirada quedarían 3 s (0–3) y 1 s (5–6), ninguna parada.
+        Ride ride = SpeedFixture.ride(1).laps(2).lap(1, 80, 250).lap(2, 60, 248)
+            .stop(2, RING_METERS - 2 * 6 / 3.6 - 0.5, 7, 6.0);
+        ride.jump(ride.stopStart(0) + 4, 360);
+
+        TimedRun run = time(ride.samples());
+
+        assertThat(run.timing().laps()).extracting(Lap::validity).containsOnly(LapValidity.VALID).hasSize(2);
+        assertThat(run.timing().laps()).extracting(Lap::hasStop).containsExactly(false, true);
+        assertThat(run.timing().speedRange()).hasValue(new SpeedRange(80.0, 250.0));
+    }
+
     // ── Ayudas ─────────────────────────────────────────────────────────────────────────
 
     private static TimedRun time(List<TelemetrySample> samples) {
