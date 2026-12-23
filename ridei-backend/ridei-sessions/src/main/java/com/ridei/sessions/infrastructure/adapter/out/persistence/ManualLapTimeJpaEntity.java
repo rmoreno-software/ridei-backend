@@ -28,9 +28,15 @@ class ManualLapTimeJpaEntity {
     String venueName;
     @Column(name = "track_name")
     String trackName;
-    @Column(name = "layout_id", nullable = false)
+    /** {@code null} en temps anteriors a sesiones-enduro. */
+    @Column(name = "track_id")
+    UUID trackId;
+    @Column(name = "track_type")
+    String trackType;
+    /** {@code null} en una pista sense traçats (C§1.14). */
+    @Column(name = "layout_id")
     UUID layoutId;
-    @Column(name = "layout_name", nullable = false)
+    @Column(name = "layout_name")
     String layoutName;
 
     @Column(name = "motorbike_id", nullable = false)

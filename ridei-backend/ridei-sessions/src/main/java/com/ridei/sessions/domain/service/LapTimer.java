@@ -13,6 +13,7 @@ import com.ridei.sessions.domain.model.LapValidity;
 import com.ridei.sessions.domain.model.PlanarProjection;
 import com.ridei.sessions.domain.model.PlanarProjection.Vector;
 import com.ridei.sessions.domain.model.SpeedRange;
+import com.ridei.sessions.domain.model.ProcessingProfile;
 import com.ridei.sessions.domain.model.Telemetry;
 import com.ridei.sessions.domain.model.TelemetrySample;
 import com.ridei.sessions.domain.model.TrackGeometry;
@@ -50,12 +51,25 @@ public final class LapTimer {
 
     private LapTimer() {}
 
+    /** Perfil circuit, com abans de sesiones-enduro (D15). */
     public static TimedRun time(Telemetry telemetry, TrackGeometry catalogGeometry) {
-        Track forward = new Track(telemetry, catalogGeometry);
+        return time(telemetry, catalogGeometry, ProcessingProfile.CIRCUIT, List.of());
+    }
+
+    /**
+     * Amb el perfil de la sessió (R54, pla §0.6). Perfil circuit: exactament com abans. Perfil
+     * off-road: les mostres que el perfil accepta (R19), el llindar de forat del perfil a tota la
+     * volta, i {@code hasStop} a partir de les parades off-road.
+     */
+    public static TimedRun time(Telemetry telemetry, TrackGeometry catalogGeometry, ProcessingProfile processing, List<StopInterval> offRoadStops) {
+        if (processing == ProcessingProfile.OFF_ROAD) {
+            telemetry = Telemetry.reconstitute(telemetry.samples().stream().filter(processing::accepts).toList());
+        }
+        Track forward = new Track(telemetry, catalogGeometry, processing, offRoadStops);
         List<Event> forwardCrossings = forward.finishCrossings(true);
         List<Event> backwardCrossings = forward.finishCrossings(false);
         if (backwardCrossings.size() > forwardCrossings.size()) {
-            Track reversed = new Track(telemetry, catalogGeometry.reversed());
+            Track reversed = new Track(telemetry, catalogGeometry.reversed(), processing, offRoadStops);
             return reversed.timed(reversed.finishCrossings(true), true);
         }
         return forward.timed(forwardCrossings, false);
@@ -79,7 +93,18 @@ public final class LapTimer {
         /** Velocidad de cada muestra, picos de GPS y paradas (R1–R3, R24). No cambia el cronometraje. */
         final SpeedProfile profile;
 
+        /** Forat màxim entre mostres dins d'una volta: 5 s en circuit, el del perfil en off-road. */
+        final long maxGapMillis;
+        /** Parades off-road (perfil off-road); {@code null} en circuit: les de boxes de {@link SpeedProfile}. */
+        final List<StopInterval> offRoadStops;
+
         Track(Telemetry telemetry, TrackGeometry geometry) {
+            this(telemetry, geometry, ProcessingProfile.CIRCUIT, List.of());
+        }
+
+        Track(Telemetry telemetry, TrackGeometry geometry, ProcessingProfile processing, List<StopInterval> offRoadStops) {
+            this.maxGapMillis = processing == ProcessingProfile.OFF_ROAD ? processing.lapGapMillis() : MAX_SAMPLE_GAP_MILLIS;
+            this.offRoadStops = processing == ProcessingProfile.OFF_ROAD ? List.copyOf(offRoadStops) : null;
             this.geometry = geometry;
             this.samples = telemetry.samples();
             this.length = geometry.lengthMeters();
@@ -220,7 +245,7 @@ public final class LapTimer {
                 distance,
                 validity(distance, start, end),
                 speed,
-                speed == null ? null : profile.hasStop(start.timeMillis(), end.timeMillis()));
+                speed == null ? null : hasStop(start.timeMillis(), end.timeMillis()));
         }
 
         /**
@@ -241,12 +266,17 @@ public final class LapTimer {
             return speeds.getCount() == 0 ? null : new SpeedRange(roundSpeed(speeds.getMin()), roundSpeed(speeds.getMax()));
         }
 
+        private boolean hasStop(double fromMillis, double toMillis) {
+            if (offRoadStops == null) return profile.hasStop(fromMillis, toMillis);
+            return offRoadStops.stream().anyMatch(s -> s.overlaps(Math.round(fromMillis), Math.round(toMillis)));
+        }
+
         private LapValidity validity(double distance, Event start, Event end) {
             double ratio = distance / length;
             if (ratio < MIN_LAP_LENGTH_RATIO) return LapValidity.TOO_SHORT;
             if (ratio > MAX_LAP_LENGTH_RATIO) return LapValidity.TOO_LONG;
             for (int s = start.segment(); s <= end.segment() && s + 1 < samples.size(); s++) {
-                if (samples.get(s + 1).timeMillis() - samples.get(s).timeMillis() > MAX_SAMPLE_GAP_MILLIS) {
+                if (samples.get(s + 1).timeMillis() - samples.get(s).timeMillis() > maxGapMillis) {
                     return LapValidity.GPS_GAP;
                 }
             }

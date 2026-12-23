@@ -11,6 +11,7 @@ import com.ridei.circuits.domain.model.LayoutId;
 import com.ridei.circuits.domain.model.TrackId;
 import com.ridei.circuits.domain.model.Venue;
 import com.ridei.circuits.domain.model.VenueId;
+import com.ridei.circuits.domain.port.out.CatalogChangeLogPort;
 import com.ridei.circuits.domain.port.out.DomainEventPublisherPort;
 import com.ridei.circuits.domain.port.out.VenueRepositoryPort;
 
@@ -20,14 +21,15 @@ public class VerifyCatalogService implements VerifyVenueUseCase, VerifyTrackUseC
     private final VenueStore store;
     private final Clock clock;
 
-    public VerifyCatalogService(VenueRepositoryPort repository, DomainEventPublisherPort eventPublisher, Clock clock) {
-        this.store = new VenueStore(repository, eventPublisher);
+    public VerifyCatalogService(VenueRepositoryPort repository, DomainEventPublisherPort eventPublisher, CatalogChangeLogPort changeLog, Clock clock) {
+        this.store = new VenueStore(repository, eventPublisher, changeLog);
         this.clock = clock;
     }
 
     @Override
     @Transactional
     public Venue verify(VenueId venueId) {
+        store.lockChangeLog();
         Venue venue = store.require(venueId);
         venue.verify(clock.instant());
         return store.save(venue);
@@ -36,6 +38,7 @@ public class VerifyCatalogService implements VerifyVenueUseCase, VerifyTrackUseC
     @Override
     @Transactional
     public Venue verify(TrackId trackId) {
+        store.lockChangeLog();
         Venue venue = store.requireOwnerOfTrack(trackId);
         venue.verifyTrack(trackId, clock.instant());
         return store.save(venue);
@@ -44,6 +47,7 @@ public class VerifyCatalogService implements VerifyVenueUseCase, VerifyTrackUseC
     @Override
     @Transactional
     public Venue verify(LayoutId layoutId) {
+        store.lockChangeLog();
         Venue venue = store.requireOwnerOfLayout(layoutId);
         venue.verifyLayout(layoutId, clock.instant());
         return store.save(venue);

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.ridei.sessions.application.LapReference;
 import com.ridei.sessions.application.ListSessionsQuery;
+import com.ridei.sessions.application.RecordSessionResult;
 import com.ridei.sessions.application.SessionDetail;
 import com.ridei.sessions.application.port.in.DeleteSessionUseCase;
 import com.ridei.sessions.application.port.in.EditSessionUseCase;
@@ -37,7 +38,10 @@ import com.ridei.sessions.domain.model.LayoutId;
 import com.ridei.sessions.domain.model.MotorbikeId;
 import com.ridei.sessions.domain.model.RiderId;
 import com.ridei.sessions.domain.model.Session;
+import com.ridei.sessions.domain.exception.NotAvailableForTimingModelException;
 import com.ridei.sessions.domain.model.SessionId;
+import com.ridei.sessions.domain.model.TrackId;
+import com.ridei.sessions.domain.model.TimingModel;
 
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -83,7 +87,7 @@ public class SessionController {
     }
 
     @Operation(summary = "Upload a recorded session",
-        description = "Idempotent: the app generates the session id when it starts recording, so retrying an upload never duplicates it. 201 on first upload, 200 if it already existed (the body is ignored). Laps and sectors are timed on upload against the layout's finish line from the circuits catalog.")
+        description = "Idempotent: the app generates the session id when it starts recording, so retrying an upload never duplicates it. 201 on first upload when processed, 202 if the track was busy and it will be processed in the background (processingState PENDING), 200 if it already existed (the body is ignored). Venue, track and layout are optional: the backend associates what is missing from the trace. Recordings longer than 6 h are split into continuations.")
     @PutMapping("/{sessionId}")
     public ResponseEntity<SessionDetailResponseDTO> upload(
         @PathVariable String sessionId,
@@ -93,8 +97,11 @@ public class SessionController {
         SessionId id = SessionId.of(sessionId);
         RiderId rider = rider(authentication);
         boolean created;
+        boolean pending = false;
         try {
-            created = recordSession.record(dto.toCommand(id, rider)).created();
+            RecordSessionResult result = recordSession.record(dto.toCommand(id, rider));
+            created = result.created();
+            pending = result.pending();
         } catch (DataIntegrityViolationException e) {
             // Dos subidas simultáneas con el mismo id (la app reintenta mientras la primera aún
             // viaja): la segunda choca con la clave primaria al confirmar. Es un reintento más.
@@ -107,15 +114,18 @@ public class SessionController {
             if (!created) throw new SessionIdConflictException();
             throw e;
         }
-        return ResponseEntity.status(created ? HttpStatus.CREATED : HttpStatus.OK)
+        // C§1.7, D2: 202 si la pista estaba ocupada y se procesará en segundo plano.
+        HttpStatus status = !created ? HttpStatus.OK : pending ? HttpStatus.ACCEPTED : HttpStatus.CREATED;
+        return ResponseEntity.status(status)
             .body(SessionDetailResponseDTO.fromDetail(detail));
     }
 
-    @Operation(summary = "My sessions", description = "Most recent first. Optional filters: motorbikeId, layoutId, categoryGroup (ASPHALT, MIXED, OFF_ROAD).")
+    @Operation(summary = "My sessions", description = "Most recent first. Optional filters: motorbikeId, layoutId, trackId, categoryGroup (ASPHALT, MIXED, OFF_ROAD).")
     @GetMapping
     public List<SessionListItemDTO> list(
         @RequestParam(required = false) String motorbikeId,
         @RequestParam(required = false) String layoutId,
+        @RequestParam(required = false) String trackId,
         @RequestParam(required = false) String categoryGroup,
         Authentication authentication
     ) {
@@ -123,6 +133,7 @@ public class SessionController {
             rider(authentication),
             motorbikeId != null ? MotorbikeId.of(motorbikeId) : null,
             layoutId != null ? LayoutId.of(layoutId) : null,
+            trackId != null ? TrackId.of(trackId) : null,
             categoryGroup);
         return listSessions.list(query).stream().map(SessionListItemDTO::fromSummary).toList();
     }
@@ -188,6 +199,7 @@ public class SessionController {
     @GetMapping("/{sessionId}/ideal-lap")
     public IdealLapResponseDTO idealLap(@PathVariable String sessionId, Authentication authentication) {
         Session session = getSession.get(rider(authentication), SessionId.of(sessionId)).session();
+        if (session.timingModel() != TimingModel.LAYOUT || session.layout() == null) throw new NotAvailableForTimingModelException();
         return IdealLapResponseDTO.from(
             session,
             session.idealLap().orElseThrow(NoValidLapsException::new),

@@ -16,7 +16,6 @@ public final class Telemetry {
 
     public static final int MIN_SAMPLES = 10;
     public static final int MAX_SAMPLES = 250_000;
-    public static final Duration MAX_DURATION = Duration.ofHours(6);
     /** Fixes con peor precisión se descartan: a 25 m el paso por meta ya es una lotería. */
     public static final double MAX_ACCURACY_METERS = 25;
 
@@ -44,11 +43,8 @@ public final class Telemetry {
         if (clean.size() < MIN_SAMPLES) {
             throw new IllegalArgumentException("A session needs at least " + MIN_SAMPLES + " usable GPS samples");
         }
-        Telemetry telemetry = new Telemetry(List.copyOf(clean));
-        if (telemetry.duration().compareTo(MAX_DURATION) > 0) {
-            throw new IllegalArgumentException("A session cannot last more than " + MAX_DURATION.toHours() + " hours");
-        }
-        return telemetry;
+        // Més de 6 h ja no es rebutja: la pujada la parteix en continuacions (R63, C§1.7).
+        return new Telemetry(List.copyOf(clean));
     }
 
     /** Ya limpia (leída de la base de datos). */
@@ -58,6 +54,21 @@ public final class Telemetry {
 
     public List<TelemetrySample> samples() {
         return samples;
+    }
+
+    /**
+     * Les mostres entre {@code fromMillis} i {@code toMillis}, totes dues incloses (continuacions,
+     * R63). Pot quedar buida si l'interval no en té cap.
+     */
+    public List<TelemetrySample> slice(long fromMillis, long toMillis) {
+        return samples.stream().filter(s -> s.timeMillis() >= fromMillis && s.timeMillis() <= toMillis).toList();
+    }
+
+    /** Alguna mostra porta altitud del baròmetre / GPS (C§1.7, {@code altitudeSource} absent). */
+    public AltitudeSource detectedAltitudeSource() {
+        if (samples.stream().anyMatch(s -> s.barometricAltitudeMeters() != null)) return AltitudeSource.BAROMETER;
+        if (samples.stream().anyMatch(s -> s.altitudeMeters() != null)) return AltitudeSource.GPS;
+        return AltitudeSource.NONE;
     }
 
     public Instant startedAt() {

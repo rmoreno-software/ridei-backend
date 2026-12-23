@@ -16,6 +16,8 @@ import org.thymeleaf.ITemplateEngine;
 import org.thymeleaf.context.Context;
 
 import com.ridei.identity.application.GoogleAuthResult;
+import com.ridei.identity.application.IssueServiceTokenCommand;
+import com.ridei.identity.application.ServiceToken;
 import com.ridei.identity.application.LoginCommand;
 import com.ridei.identity.application.LoginResult;
 import com.ridei.identity.application.LoginWithGoogleCommand;
@@ -27,6 +29,7 @@ import com.ridei.identity.application.ResetPasswordCommand;
 import com.ridei.identity.application.VerifyEmailCommand;
 import com.ridei.identity.domain.exception.InvalidOrExpiredVerificationTokenException;
 import com.ridei.identity.domain.model.Email;
+import com.ridei.identity.application.port.in.IssueServiceTokenUseCase;
 import com.ridei.identity.application.port.in.LoginUseCase;
 import com.ridei.identity.application.port.in.LoginWithGoogleUseCase;
 import com.ridei.identity.application.port.in.RefreshTokenUseCase;
@@ -51,6 +54,7 @@ public class AuthController {
     private final ResendVerificationEmailUseCase resendVerificationEmailUseCase;
     private final ITemplateEngine templateEngine;
     private final RefreshTokenUseCase refreshTokenUseCase;
+    private final IssueServiceTokenUseCase issueServiceTokenUseCase;
 
     public AuthController(
         LoginWithGoogleUseCase loginWithGoogleUseCase,
@@ -61,7 +65,8 @@ public class AuthController {
         VerifyEmailUseCase verifyEmailUseCase,
         ResendVerificationEmailUseCase resendVerificationEmailUseCase,
         ITemplateEngine templateEngine,
-        RefreshTokenUseCase refreshTokenUseCase
+        RefreshTokenUseCase refreshTokenUseCase,
+        IssueServiceTokenUseCase issueServiceTokenUseCase
     ) {
 
         this.loginWithGoogleUseCase = loginWithGoogleUseCase;
@@ -73,6 +78,15 @@ public class AuthController {
         this.resendVerificationEmailUseCase = resendVerificationEmailUseCase;
         this.templateEngine = templateEngine;
         this.refreshTokenUseCase = refreshTokenUseCase;
+        this.issueServiceTokenUseCase = issueServiceTokenUseCase;
+    }
+
+    /** Token de servei (C§1.5): el demana ridei-sessions amb una asserció de client signada (D1). */
+    @PostMapping("/service-token")
+    public ResponseEntity<ServiceTokenResponseDTO> serviceToken(@RequestBody ServiceTokenRequestDTO dto) {
+        ServiceToken token = issueServiceTokenUseCase.issue(
+            new IssueServiceTokenCommand(dto == null ? null : dto.clientAssertion()));
+        return ResponseEntity.ok(new ServiceTokenResponseDTO(token.accessToken(), token.expiresIn()));
     }
 
     @PostMapping("/google")

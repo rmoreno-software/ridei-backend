@@ -26,7 +26,8 @@ public class ManualLapTimesService implements ListManualLapTimesUseCase, GetManu
     @Transactional(readOnly = true)
     public List<ManualLapTime> list(ListManualLapTimesQuery query) {
         return repository.findByRider(query.riderId()).stream()
-            .filter(t -> query.layoutId() == null || t.layout().layoutId().equals(query.layoutId()))
+            .filter(t -> query.layoutId() == null || (t.layout() != null && t.layout().layoutId().equals(query.layoutId())))
+            .filter(t -> query.trackId() == null || (t.track() != null && t.track().id().equals(query.trackId())))
             .filter(t -> query.motorbikeId() == null || t.motorbike().motorbikeId().equals(query.motorbikeId()))
             .toList();
     }

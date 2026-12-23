@@ -7,7 +7,7 @@ import java.util.UUID;
 import com.ridei.circuits.domain.model.CatalogStatus;
 import com.ridei.circuits.domain.model.Venue;
 
-/** Solo incluye los tracks activos. */
+/** Solo incluye los tracks activos; los elementos archivados (R85) no salen (C§1.1). */
 public record VenueResponseDTO(
     UUID id,
     String name,
@@ -18,7 +18,13 @@ public record VenueResponseDTO(
     CatalogStatus status,
     List<TrackResponseDTO> tracks,
     Instant createdAt,
-    Instant updatedAt
+    Instant updatedAt,
+    /** Perímetre (R4). {@code null} = pendent. */
+    List<PathPointDTO> perimeter,
+    /** {@code true} si té alguna pista {@code TRAIL_NETWORK} (R4). */
+    boolean perimeterRequired,
+    /** Paddock actiu (R5), o {@code null}. */
+    AreaDTO paddock
 ) {
     public static VenueResponseDTO fromDomain(Venue venue) {
         return new VenueResponseDTO(
@@ -31,7 +37,10 @@ public record VenueResponseDTO(
             venue.getStatus(),
             venue.activeTracks().stream().map(TrackResponseDTO::fromDomain).toList(),
             venue.getCreatedAt(),
-            venue.getUpdatedAt()
+            venue.getUpdatedAt(),
+            PolygonDTOs.points(venue.getPerimeter()),
+            venue.perimeterRequired(),
+            venue.paddock().map(AreaDTO::fromDomain).orElse(null)
         );
     }
 }

@@ -14,6 +14,7 @@ import com.ridei.circuits.domain.model.GeoPoint;
 import com.ridei.circuits.domain.model.LayoutId;
 import com.ridei.circuits.domain.model.PageRequest;
 import com.ridei.circuits.domain.model.PageResult;
+import com.ridei.circuits.domain.model.ReviewItem;
 import com.ridei.circuits.domain.model.SimilarityThreshold;
 import com.ridei.circuits.domain.model.TrackId;
 import com.ridei.circuits.domain.model.Venue;
@@ -99,5 +100,17 @@ class InMemoryVenueRepository implements VenueRepositoryPort {
     @Override
     public void lockArea(GeoPoint location, Distance radius) {
         lockedAreas.add(location);
+    }
+
+    @Override
+    public PageResult<ReviewItem> findReviewQueue(VenueId venueId, boolean includeOptional, PageRequest page) {
+        List<ReviewItem> all = venues.values().stream()
+            .filter(venue -> venueId == null || venue.getId().equals(venueId))
+            .flatMap(venue -> ReviewItem.pendingOf(venue).stream())
+            .filter(item -> includeOptional || item.kind() != ReviewItem.Kind.PERIMETER_PENDING || item.required())
+            .sorted(ReviewItem.QUEUE_ORDER)
+            .toList();
+        List<ReviewItem> content = all.stream().skip(page.offset()).limit(page.size()).toList();
+        return new PageResult<>(content, page.page(), page.size(), all.size());
     }
 }

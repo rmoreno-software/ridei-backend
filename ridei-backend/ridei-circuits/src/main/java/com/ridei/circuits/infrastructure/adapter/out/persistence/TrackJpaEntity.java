@@ -14,6 +14,7 @@ import com.ridei.circuits.domain.model.Discipline;
 import com.ridei.circuits.domain.model.Track;
 import com.ridei.circuits.domain.model.TrackId;
 import com.ridei.circuits.domain.model.TrackName;
+import com.ridei.circuits.domain.model.TrackType;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -48,6 +49,10 @@ public class TrackJpaEntity {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
+    private TrackType type;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
     private Discipline discipline;
 
     @Column(nullable = false, length = 150)
@@ -71,10 +76,29 @@ public class TrackJpaEntity {
     @OrderBy("createdAt ASC, id ASC")
     private List<LayoutJpaEntity> layouts = new ArrayList<>();
 
+    @Column(name = "gate_proposals_disabled", nullable = false)
+    private boolean gateProposalsDisabled;
+
+    /** Activa i arxivades (R85). Esborrar l'àrea (C§1.2) la treu de la taula ({@code orphanRemoval}). */
+    @OneToMany(mappedBy = "track", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Fetch(FetchMode.SUBSELECT)
+    @OrderBy("id ASC")
+    private List<TrackAreaJpaEntity> areas = new ArrayList<>();
+
+    /**
+     * Activa i arxivades. Amb {@code orphanRemoval}: esborrar la porta (R60) la treu de la taula.
+     * Les portes no es mouen mai de pista (les fusions de {@code TRAIL_NETWORK} es rebutgen).
+     */
+    @OneToMany(mappedBy = "track", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Fetch(FetchMode.SUBSELECT)
+    @OrderBy("createdAt ASC, id ASC")
+    private List<TrackGateJpaEntity> gates = new ArrayList<>();
+
     static TrackJpaEntity fromDomain(Track track, VenueJpaEntity venue) {
         TrackJpaEntity entity = new TrackJpaEntity();
         entity.id = track.getId().value();
         entity.venue = venue;
+        entity.type = track.getType();
         entity.discipline = track.getDiscipline();
         entity.name = track.getName().value();
         entity.normalizedName = track.getName().normalized();
@@ -84,18 +108,29 @@ public class TrackJpaEntity {
         entity.layouts = track.getLayouts().stream()
             .map(layout -> LayoutJpaEntity.fromDomain(layout, entity))
             .collect(Collectors.toCollection(ArrayList::new));
+        entity.gateProposalsDisabled = track.isGateProposalsDisabled();
+        entity.areas = track.getAreas().stream()
+            .map(area -> TrackAreaJpaEntity.fromDomain(area, entity))
+            .collect(Collectors.toCollection(ArrayList::new));
+        entity.gates = track.getGates().stream()
+            .map(gate -> TrackGateJpaEntity.fromDomain(gate, entity))
+            .collect(Collectors.toCollection(ArrayList::new));
         return entity;
     }
 
     Track toDomain() {
         return Track.reconstitute(
             new TrackId(id),
+            type,
             discipline,
             TrackName.of(name),
             status,
             mergedIntoId != null ? new TrackId(mergedIntoId) : null,
             createdAt,
-            layouts.stream().map(LayoutJpaEntity::toDomain).toList()
+            layouts.stream().map(LayoutJpaEntity::toDomain).toList(),
+            gateProposalsDisabled,
+            areas.stream().map(TrackAreaJpaEntity::toDomain).toList(),
+            gates.stream().map(TrackGateJpaEntity::toDomain).toList()
         );
     }
 }

@@ -12,10 +12,28 @@ public record CatalogVenue(VenueId id, String name, List<Track> tracks) {
         tracks = tracks == null ? List.of() : List.copyOf(tracks);
     }
 
-    /** @param discipline la del catálogo (ROAD_RACING, KARTING…), tal cual */
-    public record Track(String name, String discipline, List<Layout> layouts) {
+    /**
+     * @param id         {@code null} només en dades anteriors a sesiones-enduro
+     * @param discipline la del catálogo (ROAD_RACING, KARTING…), tal cual
+     * @param type       absent: circuit tancat (C§2.5)
+     */
+    public record Track(TrackId id, String name, String discipline, TrackType type, List<Layout> layouts) {
         public Track {
             layouts = layouts == null ? List.of() : List.copyOf(layouts);
+            if (type == null) type = TrackType.CLOSED_CIRCUIT;
+        }
+
+        public Track(String name, String discipline, List<Layout> layouts) {
+            this(null, name, discipline, TrackType.CLOSED_CIRCUIT, layouts);
+        }
+
+        public boolean isTrailNetwork() {
+            return type == TrackType.TRAIL_NETWORK;
+        }
+
+        /** {@code null} sense id (dades antigues). */
+        public TrackRef ref() {
+            return id == null ? null : new TrackRef(id, name, discipline, type);
         }
 
         public Optional<Layout> defaultLayout() {
@@ -29,6 +47,19 @@ public record CatalogVenue(VenueId id, String name, List<Track> tracks) {
             if (id == null) throw new IllegalArgumentException("Layout id is required");
             if (name == null || name.isBlank()) throw new IllegalArgumentException("Layout name is required");
         }
+    }
+
+    public Optional<Track> track(TrackId trackId) {
+        return tracks.stream().filter(t -> trackId.equals(t.id())).findFirst();
+    }
+
+    /** La pista que conté el traçat. */
+    public Optional<Track> trackOfLayout(LayoutId layoutId) {
+        return tracks.stream().filter(t -> t.layouts().stream().anyMatch(l -> l.id().equals(layoutId))).findFirst();
+    }
+
+    public VenueRef ref() {
+        return new VenueRef(id, name);
     }
 
     public Optional<LayoutRef> layout(LayoutId layoutId) {

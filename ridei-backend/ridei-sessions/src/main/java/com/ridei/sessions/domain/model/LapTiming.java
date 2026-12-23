@@ -12,9 +12,12 @@ import java.util.Optional;
  */
 public record LapTiming(List<Lap> laps, int sectorCount, boolean reversedDirection) {
 
+    /** Sense voltes ni sectors: models {@code NETWORK} sense porta i {@code NONE}, o sessió pendent. */
+    public static final LapTiming NONE = new LapTiming(List.of(), 0, false);
+
     public LapTiming {
         laps = List.copyOf(laps);
-        if (sectorCount < 1) throw new IllegalArgumentException("Sector count must be positive");
+        if (sectorCount < 0) throw new IllegalArgumentException("Sector count cannot be negative");
     }
 
     public List<Lap> validLaps() {
@@ -23,6 +26,11 @@ public record LapTiming(List<Lap> laps, int sectorCount, boolean reversedDirecti
 
     public Optional<Lap> bestLap() {
         return validLaps().stream().min(Comparator.comparingLong(Lap::durationMillis));
+    }
+
+    /** Les mateixes voltes sense les que tenen parada (perfil off-road, R28): per a la millor, la ideal i els rècords. */
+    public LapTiming withoutStopLaps() {
+        return new LapTiming(laps.stream().filter(l -> !Boolean.TRUE.equals(l.hasStop())).toList(), sectorCount, reversedDirection);
     }
 
     public Optional<Lap> lap(int number) {

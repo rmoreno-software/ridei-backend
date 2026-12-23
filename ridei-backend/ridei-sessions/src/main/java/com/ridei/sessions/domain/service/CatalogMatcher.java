@@ -23,18 +23,21 @@ public final class CatalogMatcher {
         TRACK_AMBIGUOUS,
         /** Varios trazados, ninguno por defecto y el texto no dice cuál. */
         LAYOUT_AMBIGUOUS,
-        /** La pista (o el complejo) aún no tiene trazados: no se puede apuntar ahí todavía. */
+        /** La pista de circuito cerrado (o el complejo) aún no tiene trazados: no se puede apuntar ahí todavía. */
         NO_LAYOUTS
     }
 
-    /** {@code track} y {@code layout} son {@code null} cuando hay {@code issue}. */
+    /**
+     * {@code track} y {@code layout} son {@code null} cuando hay {@code issue}. En una pista
+     * {@code TRAIL_NETWORK} el resultado no tiene trazado (C§1.14).
+     */
     public record Match(CatalogVenue venue, CatalogVenue.Track track, CatalogVenue.Layout layout, Issue issue) {
         public boolean isResolved() {
             return issue == null;
         }
 
         public Optional<LayoutRef> layoutRef() {
-            return isResolved() ? Optional.of(venue.ref(track, layout)) : Optional.empty();
+            return isResolved() && layout != null ? Optional.of(venue.ref(track, layout)) : Optional.empty();
         }
     }
 
@@ -56,6 +59,7 @@ public final class CatalogMatcher {
         if (candidates.size() > 1) return new Match(venue, null, null, Issue.TRACK_AMBIGUOUS);
 
         CatalogVenue.Track track = candidates.get(0);
+        if (track.isTrailNetwork()) return new Match(venue, track, null, null);
         if (track.layouts().isEmpty()) return new Match(venue, null, null, Issue.NO_LAYOUTS);
         List<CatalogVenue.Layout> named = track.layouts().stream().filter(l -> mentions(l.name(), hints)).toList();
         Optional<CatalogVenue.Layout> layout = named.size() == 1 ? Optional.of(named.get(0)) : track.defaultLayout();

@@ -35,12 +35,14 @@ public final class PersonalRecords {
     private PersonalRecords() {}
 
     public record Key(LayoutId layoutId, MotorbikeId motorbikeId) {
+        /** {@code null} sense traçat cronometrat (models {@code NETWORK} i {@code NONE}): no té rècord (C§1.8). */
         public static Key of(Session session) {
-            return new Key(session.layout().layoutId(), session.motorbike().motorbikeId());
+            return session.layout() == null ? null : new Key(session.layout().layoutId(), session.motorbike().motorbikeId());
         }
 
+        /** {@code null} sense traçat (pista {@code TRAIL_NETWORK}, C§1.14): no té rècord. */
         public static Key of(ManualLapTime time) {
-            return new Key(time.layout().layoutId(), time.motorbike().motorbikeId());
+            return time.layout() == null ? null : new Key(time.layout().layoutId(), time.motorbike().motorbikeId());
         }
     }
 
@@ -53,9 +55,11 @@ public final class PersonalRecords {
     public static List<PersonalRecord> of(List<Session> sessions, List<ManualLapTime> manualTimes) {
         Map<Key, Group> byKey = new LinkedHashMap<>();
         sessions.stream()
+            .filter(s -> Key.of(s) != null)
             .sorted(Comparator.comparing(Session::startedAt))
             .forEach(s -> byKey.computeIfAbsent(Key.of(s), k -> new Group()).sessions.add(s));
         manualTimes.stream()
+            .filter(t -> Key.of(t) != null)
             .sorted(Comparator.comparing(ManualLapTime::date).thenComparing(ManualLapTime::createdAt))
             .forEach(t -> byKey.computeIfAbsent(Key.of(t), k -> new Group()).manualTimes.add(t));
         List<PersonalRecord> records = new ArrayList<>();
@@ -70,7 +74,7 @@ public final class PersonalRecords {
     public static Map<Key, SessionId> gpsRecordHolders(List<Session> sessions) {
         Map<Key, SessionId> holders = new HashMap<>();
         Map<Key, Long> best = new HashMap<>();
-        sessions.stream().sorted(Comparator.comparing(Session::startedAt)).forEach(s -> s.bestLap().ifPresent(lap -> {
+        sessions.stream().filter(s -> Key.of(s) != null).sorted(Comparator.comparing(Session::startedAt)).forEach(s -> s.bestLap().ifPresent(lap -> {
             Key key = Key.of(s);
             Long current = best.get(key);
             if (current == null || lap.durationMillis() < current) {

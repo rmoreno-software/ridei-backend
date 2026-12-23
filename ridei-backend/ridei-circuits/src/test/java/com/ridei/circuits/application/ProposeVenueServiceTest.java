@@ -38,8 +38,9 @@ class ProposeVenueServiceTest {
 
     private final InMemoryVenueRepository repository = new InMemoryVenueRepository();
     private final RecordingEventPublisher events = new RecordingEventPublisher();
+    private final InMemoryCatalogChangeLog changeLog = new InMemoryCatalogChangeLog();
     private final ProposeVenueService service = new ProposeVenueService(
-        repository, events, DeduplicationPolicy.DEFAULT, Clock.fixed(NOW, ZoneOffset.UTC));
+        repository, events, changeLog, DeduplicationPolicy.DEFAULT, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private Venue existing;
 

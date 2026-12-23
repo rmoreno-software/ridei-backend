@@ -34,7 +34,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7);
 
-            if (jwt.validateAccessToken(token)) {
+            // Els tokens de servei (rol SERVICE, C§1.5) no són d'un usuari: identity no els accepta
+            // a cap ruta, i la petició queda sense autenticar (401), mai un UserId.of que peti en 500.
+            if (jwt.validateAccessToken(token) && !"SERVICE".equals(jwt.extractRole(token))) {
                 UserId userId = jwt.extractUserId(token);
                 int tokenVersion = jwt.extractTokenVersion(token);
 

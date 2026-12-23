@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,6 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -123,6 +125,7 @@ class CatalogApiTest {
     @MockBean UpdateVenueUseCase updateVenue;
     @MockBean UpdateTrackUseCase updateTrack;
     @MockBean UpdateLayoutUseCase updateLayout;
+    @MockBean com.ridei.circuits.application.port.in.GetReviewQueueUseCase reviewQueue;
     @MockBean TokenValidator tokenValidator;
 
     @BeforeEach
@@ -169,6 +172,43 @@ class CatalogApiTest {
             mvc.perform(get(VENUES + "/" + VenueId.newId()).header(HttpHeaders.AUTHORIZATION, "Bearer not.a.jwt"))
                 .andExpect(status().isUnauthorized());
             verifyNoInteractions(tokenValidator);
+        }
+
+        @Test
+        @DisplayName("D1 — el token de servei llegeix el catàleg (GET) sense validar-se en línia contra identity")
+        void serviceTokenCanReadTheCatalog() throws Exception {
+            Venue venue = montmelo();
+            when(getVenueDetail.get(any())).thenReturn(new VenueDetail(venue.getId(), venue));
+
+            mvc.perform(get(VENUES + "/" + venue.getId()).header(HttpHeaders.AUTHORIZATION, TestTokens.service()))
+                .andExpect(status().isOk());
+            verifyNoInteractions(tokenValidator);
+        }
+
+        @Test
+        @DisplayName("D1 — el token de servei rep 403 sense cos a les escriptures i a /admin/**")
+        void serviceTokenCannotWrite() throws Exception {
+            mvc.perform(post(VENUES).header(HttpHeaders.AUTHORIZATION, TestTokens.service())
+                    .contentType(MediaType.APPLICATION_JSON).content(PROPOSAL))
+                .andExpect(status().isForbidden())
+                .andExpect(content().string(""));
+            mvc.perform(post(ADMIN + "/venues/" + VenueId.newId() + "/verify")
+                    .header(HttpHeaders.AUTHORIZATION, TestTokens.service()))
+                .andExpect(status().isForbidden());
+            verifyNoInteractions(proposeVenue, verifyVenue);
+        }
+
+        @Test
+        @DisplayName("END-15 — la pista surt amb el seu tipus (type)")
+        void tracksExposeTheirType() throws Exception {
+            Venue venue = montmelo();
+            venue.addTrack(track(Discipline.ENDURO, "Corriols"), NOW);
+            when(getVenueDetail.get(any())).thenReturn(new VenueDetail(venue.getId(), venue));
+
+            mvc.perform(get(VENUES + "/" + venue.getId()).header(HttpHeaders.AUTHORIZATION, TestTokens.rider()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.venue.tracks[0].type").value("CLOSED_CIRCUIT"))
+                .andExpect(jsonPath("$.venue.tracks[1].type").value("TRAIL_NETWORK"));
         }
 
         @Test
@@ -494,6 +534,58 @@ class CatalogApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.venue.tracks[0].layouts[0].path").doesNotExist())
                 .andExpect(jsonPath("$.venue.tracks[0].layouts[0]", org.hamcrest.Matchers.hasKey("path")));
+        }
+    }
+
+    @Nested
+    class EnduroAdmin {
+
+        @Test
+        @DisplayName("END-13 — un pilot rep 403 a la cua de revisió; l'administrador la rep paginada")
+        void reviewQueue() throws Exception {
+            mvc.perform(get(ADMIN + "/review-queue").header(HttpHeaders.AUTHORIZATION, TestTokens.rider()))
+                .andExpect(status().isForbidden());
+
+            Venue moia = com.ridei.circuits.domain.model.CatalogFixtures.moiaVenue();
+            when(reviewQueue.reviewQueue(any())).thenReturn(new com.ridei.circuits.domain.model.PageResult<>(
+                com.ridei.circuits.domain.model.ReviewItem.pendingOf(moia), 0, 20, 1));
+
+            mvc.perform(get(ADMIN + "/review-queue").param("includeOptional", "false")
+                    .header(HttpHeaders.AUTHORIZATION, TestTokens.admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].kind").value("PERIMETER_PENDING"))
+                .andExpect(jsonPath("$.content[0].venueName").value("Enduro Moià"))
+                .andExpect(jsonPath("$.content[0].required").value(true))
+                .andExpect(jsonPath("$.content[0].trackId").isEmpty())
+                .andExpect(jsonPath("$.content[0].gate").doesNotExist())
+                .andExpect(jsonPath("$.totalElements").value(1));
+            ArgumentCaptor<com.ridei.circuits.application.ReviewQueueQuery> query =
+                ArgumentCaptor.forClass(com.ridei.circuits.application.ReviewQueueQuery.class);
+            verify(reviewQueue).reviewQueue(query.capture());
+            assertThat(query.getValue().includeOptional()).isFalse();
+            assertThat(query.getValue().venueId()).isNull();
+            assertThat(query.getValue().page().size()).isEqualTo(20);
+        }
+
+        @Test
+        @DisplayName("END-13 — size > 100 o venueId no UUID: 400")
+        void reviewQueueValidation() throws Exception {
+            mvc.perform(get(ADMIN + "/review-queue").param("size", "101").header(HttpHeaders.AUTHORIZATION, TestTokens.admin()))
+                .andExpect(status().isBadRequest());
+            mvc.perform(get(ADMIN + "/review-queue").param("venueId", "nope").header(HttpHeaders.AUTHORIZATION, TestTokens.admin()))
+                .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        @DisplayName("END-101 — fusionar amb una TRAIL_NETWORK: 422 MERGE_NOT_SUPPORTED_FOR_TRAIL_NETWORK")
+        void mergeRejected() throws Exception {
+            when(mergeVenues.merge(any())).thenThrow(
+                new com.ridei.circuits.domain.exception.MergeNotSupportedForTrailNetworkException("trail network"));
+
+            mvc.perform(post(ADMIN + "/venues/" + VenueId.newId() + "/merge-into/" + VenueId.newId())
+                    .header(HttpHeaders.AUTHORIZATION, TestTokens.admin()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("MERGE_NOT_SUPPORTED_FOR_TRAIL_NETWORK"));
         }
     }
 }

@@ -41,6 +41,7 @@ public class SecurityConfig {
                     "/api/v1/auth/login",
                     "/api/v1/auth/validate",
                     "/api/v1/auth/refresh",
+                    "/api/v1/auth/service-token",
                     "/api/v1/auth/forgot-password",
                     "/api/v1/auth/reset-password",
                     "/api/v1/auth/verify-email",

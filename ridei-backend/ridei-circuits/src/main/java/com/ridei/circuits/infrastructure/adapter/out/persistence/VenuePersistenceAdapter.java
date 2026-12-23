@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +24,12 @@ import com.ridei.circuits.domain.model.PageRequest;
 import com.ridei.circuits.domain.model.PageResult;
 import com.ridei.circuits.domain.model.SimilarityThreshold;
 import com.ridei.circuits.domain.model.TrackId;
+import com.ridei.circuits.domain.model.TrackName;
+import com.ridei.circuits.domain.model.TrackGate;
+import com.ridei.circuits.domain.model.SiteElementId;
+import com.ridei.circuits.domain.model.ReviewItem;
+import com.ridei.circuits.domain.model.GateStatus;
+import com.ridei.circuits.domain.model.GateLine;
 import com.ridei.circuits.domain.model.Venue;
 import com.ridei.circuits.domain.model.VenueCandidate;
 import com.ridei.circuits.domain.model.VenueId;
@@ -44,13 +51,19 @@ public class VenuePersistenceAdapter implements VenueRepositoryPort {
     private final VenueJpaRepository jpa;
     private final VenueNativeQueries nativeQueries;
 
+    /**
+     * Transaccional com les lectures: el mapatge a domini recorre les col·leccions LAZY (des de
+     * sesiones-enduro n'hi ha més, amb {@code SUBSELECT}, i {@code merge} ja no les deixa totes
+     * inicialitzades). Dins d'un cas d'ús s'uneix a la seva transacció.
+     */
     @Override
+    @Transactional
     public Venue save(Venue venue) {
         try {
             return jpa.saveAndFlush(VenueJpaEntity.fromDomain(venue)).toDomain();
         } catch (DataIntegrityViolationException ex) {
             throw new CatalogItemAlreadyExistsException("Venue " + venue.getId() + " conflicts with an existing catalog item", ex);
-        } catch (OptimisticLockingFailureException ex) {
+        } catch (OptimisticLockingFailureException | PessimisticLockingFailureException ex) {
             throw new ConcurrentCatalogModificationException("Venue " + venue.getId() + " was modified concurrently", ex);
         }
     }
@@ -112,6 +125,29 @@ public class VenuePersistenceAdapter implements VenueRepositoryPort {
     @Override
     public void lockArea(GeoPoint location, Distance radius) {
         nativeQueries.lockArea(location, radius);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResult<ReviewItem> findReviewQueue(VenueId venueId, boolean includeOptional, PageRequest page) {
+        VenueNativeQueries.ReviewPage rows = nativeQueries.reviewQueue(venueId != null ? venueId.value() : null, includeOptional, page);
+        List<ReviewItem> content = rows.rows().stream().map(VenuePersistenceAdapter::reviewItem).toList();
+        return new PageResult<>(content, page.page(), page.size(), rows.total());
+    }
+
+    private static ReviewItem reviewItem(VenueNativeQueries.ReviewRow row) {
+        TrackGate gate = row.gateId() == null ? null : TrackGate.reconstitute(new SiteElementId(row.gateId()),
+            GateLine.of(GeoPoint.of(row.leftLat(), row.leftLon()), GeoPoint.of(row.rightLat(), row.rightLon())),
+            GateStatus.valueOf(row.gateStatus()), row.gateCreatedAt(), null);
+        return new ReviewItem(
+            ReviewItem.Kind.valueOf(row.kind()),
+            new VenueId(row.venueId()),
+            VenueName.of(row.venueName()),
+            row.trackId() != null ? new TrackId(row.trackId()) : null,
+            row.trackName() != null ? TrackName.of(row.trackName()) : null,
+            row.required(),
+            row.since(),
+            gate);
     }
 
     /** Carga los agregados de la página en una sola consulta y conserva el orden de la nativa. */

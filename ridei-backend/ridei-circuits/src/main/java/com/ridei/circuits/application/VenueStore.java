@@ -1,21 +1,28 @@
 package com.ridei.circuits.application;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.ridei.circuits.domain.event.DomainEvent;
 import com.ridei.circuits.domain.exception.LayoutNotFoundException;
 import com.ridei.circuits.domain.exception.TrackNotFoundException;
 import com.ridei.circuits.domain.exception.VenueNotFoundException;
+import com.ridei.circuits.domain.model.CatalogChange;
 import com.ridei.circuits.domain.model.LayoutId;
 import com.ridei.circuits.domain.model.TrackId;
 import com.ridei.circuits.domain.model.Venue;
 import com.ridei.circuits.domain.model.VenueId;
+import com.ridei.circuits.domain.port.out.CatalogChangeLogPort;
 import com.ridei.circuits.domain.port.out.DomainEventPublisherPort;
 import com.ridei.circuits.domain.port.out.VenueRepositoryPort;
 
 /**
  * Acceso a agregados compartido por los casos de uso: cargar (o 404), resolver el canónico
  * de un venue fusionado, y guardar publicando después los eventos registrados.
+ *
+ * <p>Al guardar, los eventos con tipo en C§1.4 se escriben en el registro de cambios del
+ * catálogo <b>en la misma transacción</b>. Los casos de uso de escritura llaman a
+ * {@link #lockChangeLog()} antes de cargar nada (plan D2).
  */
 final class VenueStore {
 
@@ -24,10 +31,17 @@ final class VenueStore {
 
     private final VenueRepositoryPort repository;
     private final DomainEventPublisherPort eventPublisher;
+    private final CatalogChangeLogPort changeLog;
 
-    VenueStore(VenueRepositoryPort repository, DomainEventPublisherPort eventPublisher) {
+    VenueStore(VenueRepositoryPort repository, DomainEventPublisherPort eventPublisher, CatalogChangeLogPort changeLog) {
         this.repository = repository;
         this.eventPublisher = eventPublisher;
+        this.changeLog = changeLog;
+    }
+
+    /** Plan D2: primero el lock del registro y después las filas, para no interbloquearse. */
+    void lockChangeLog() {
+        changeLog.lockChangeLog();
     }
 
     Venue require(VenueId id) {
@@ -56,6 +70,8 @@ final class VenueStore {
     Venue save(Venue venue) {
         List<DomainEvent> events = venue.pullDomainEvents();
         Venue saved = repository.save(venue);
+        List<CatalogChange> changes = events.stream().map(CatalogChange::from).flatMap(Optional::stream).toList();
+        if (!changes.isEmpty()) changeLog.append(changes);
         eventPublisher.publishAll(events);
         return saved;
     }

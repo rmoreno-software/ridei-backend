@@ -145,6 +145,21 @@ Responses: `401` without a token, or with an invalid or revoked one; `403` with 
 
 Verify and merge of tracks/layouts take plain ids (the admin may not know the venue).
 
+Trail networks (sesiones-enduro, §7) add, under `/admin/venues/{venueId}`: `POST /perimeter/preview`,
+`PUT /perimeter`, `PUT|DELETE /paddock`, `PUT|DELETE /tracks/{trackId}/area`,
+`PUT|DELETE /tracks/{trackId}/gate`, `POST /tracks/{trackId}/gate/verify`, `POST /tracks/{trackId}/gate/flip`
+and `PUT /tracks/{trackId}/gate-proposals`; and `GET /admin/review-queue?venueId=&includeOptional=&page=&size=`.
+
+### Internal endpoints (`/internal`, role `SERVICE`)
+
+Only for the service token issued by identity (`POST /api/v1/auth/service-token`, C§1.5). A `SERVICE`
+token is rejected (`403`) everywhere except `/internal/**` and the `GET`s of `/venues`.
+
+| Method | Path | Returns |
+|---|---|---|
+| `GET` | `/internal/catalog-changes?after={seq}&limit=` | `{changes:[{seq, type, venueId, trackId, layoutId, target, occurredAt}], lastSeq}` (C§1.4) |
+| `POST` | `/internal/venues/{venueId}/tracks/{trackId}/gate` | 201 gate created for a rider (C§1.6) · 409 `GATE_ALREADY_EXISTS` · 422 `GATE_PROPOSALS_DISABLED` / `NOT_A_TRAIL_NETWORK` |
+
 ### Errors
 
 Same `ApiError` shape as `ridei-identity` (`status`, `error`, `message`, `details`, `timestamp`). Conflicts add `code` and `candidates`:
@@ -170,7 +185,17 @@ Same `ApiError` shape as `ridei-identity` (`status`, `error`, `message`, `detail
 | `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT` | `candidates` holds the existing item (`distanceMeters` is `null`) |
 | `CATALOG_ITEM_MERGED` | Writing to a merged item; operate on the canonical one |
 | `CATALOG_ITEM_ALREADY_EXISTS` | A DB constraint rejected the write even after the retry |
-| `CONCURRENT_MODIFICATION` | Optimistic-lock conflict on an admin command |
+| `CONCURRENT_MODIFICATION` | Optimistic-lock conflict on an admin command, or the catalog lock timed out (D2) |
+| `OUTSIDE_PERIMETER` (400) | Paddock, area or gate not inside the venue's perimeter |
+| `GATE_NOT_FOUND` (404) | Gate action on a track without a gate |
+| `PADDOCK_ARCHIVE_NOT_CONFIRMED` | The new perimeter leaves the paddock fully outside: resend with `confirmPaddockArchive: true` |
+| `GATE_ALREADY_EXISTS` | The track already has a gate (R6) |
+| `PERIMETER_REQUIRED` (422) | Paddock, area or gate on a venue without a perimeter |
+| `NOT_RESTORABLE` (422) | Restoring an element that no longer fits whole inside the perimeter |
+| `GATE_PROPOSALS_DISABLED` (422) | Gate for a rider on a track with proposals disabled (R58) |
+| `NOT_A_TRAIL_NETWORK` (422) | Gate action on a closed circuit |
+| `MERGE_NOT_SUPPORTED_FOR_TRAIL_NETWORK` (422) | Merge involving a `TRAIL_NETWORK` track or a venue with perimeter or paddock (END-101) |
+| `TRAIL_NETWORK_HAS_NO_LAYOUTS` (422) | `POST …/layouts` on a `TRAIL_NETWORK` track (R3) |
 
 ## 5. Persistence
 
@@ -180,3 +205,30 @@ See [database.md §3](database.md#3-ridei-circuits-database).
 
 - Layout geometry (`LINESTRING`) and GPS-based layout detection — a new nullable `geometry` column on `layout` plus a new use case; nothing in the model prevents it (PostGIS is already installed).
 - Real Google Places integration — only the client-provided id is stored.
+
+## 7. Trail networks (sesiones-enduro, F1)
+
+Functional spec and contract: `ridei-specs/features/sesiones-enduro` (`funcional.md`, `contracte.md`;
+`C§x` refers to the contract). Technical plan and deviations: `pla-backend.md` §4.1.
+
+- **Track type** (`TrackType`, R1): `CLOSED_CIRCUIT` (as before) or `TRAIL_NETWORK` (enduro trails,
+  timed with a **gate** instead of layouts; never has layouts, R3). A new `ENDURO` track without a
+  layout is a `TRAIL_NETWORK`; with a layout, a closed circuit. V11 migrated existing `ENDURO`
+  tracks without active layouts. Changing the discipline does not change the type.
+- **Perimeter** (R4, `Venue.perimeter`, `null` = pending; required if the venue has a trail network),
+  **paddock** (R5) and **track areas** (R56), all `SitePolygon {id, polygon, archivedAt}`, and the
+  **gate** of a trail network (`TrackGate`, `[left, right]` looking in its direction,
+  `PENDING_REVIEW` or `VERIFIED`, R6). Shrinking the perimeter clips or archives what falls outside;
+  growing it lets the admin restore archived elements with the same id (R85). `preview` shows the
+  impact before saving.
+- **Gate proposals** can be disabled per track (`gateProposalsDisabled`, R58/R60): then sessions
+  stops proposing gates and riders can't mark one.
+- **Catalog change log** (C§1.4, D2): every catalog write appends to `catalog_change` (`seq`,
+  `type`, ids, merge `target`). Writers take a transaction-level advisory lock before `nextval`, so
+  seqs commit in order and a reader never skips one. `ridei-sessions` reads it to reprocess its
+  sessions.
+- **Merges** involving a `TRAIL_NETWORK` track, or a venue with perimeter or paddock, are rejected
+  (END-101).
+- **Review queue** (`GET /admin/review-queue`): pending perimeters (`PERIMETER_PENDING`, required
+  ones first) and pending gates (`GATE_PENDING`), default size 20. Sessions has its own queue for
+  discarded gates and gates to flip (sessions.md §7.8).

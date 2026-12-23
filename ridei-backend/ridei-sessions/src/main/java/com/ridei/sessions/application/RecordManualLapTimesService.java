@@ -14,7 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.ridei.sessions.application.port.in.ImportManualLapTimesUseCase;
 import com.ridei.sessions.application.port.in.RecordManualLapTimeUseCase;
+import com.ridei.sessions.domain.exception.CatalogMismatchException;
 import com.ridei.sessions.domain.exception.LayoutNotFoundException;
+import com.ridei.sessions.domain.exception.LayoutRequiredException;
 import com.ridei.sessions.domain.exception.ManualLapTimeIdConflictException;
 import com.ridei.sessions.domain.exception.MotorbikeNotFoundException;
 import com.ridei.sessions.domain.model.CatalogVenue;
@@ -23,6 +25,7 @@ import com.ridei.sessions.domain.model.ManualLapTime;
 import com.ridei.sessions.domain.model.ManualLapTimeId;
 import com.ridei.sessions.domain.model.MotorbikeId;
 import com.ridei.sessions.domain.model.MotorbikeSnapshot;
+import com.ridei.sessions.domain.model.TrackRef;
 import com.ridei.sessions.domain.model.VenueId;
 import com.ridei.sessions.domain.port.out.GaragePort;
 import com.ridei.sessions.domain.port.out.ManualLapTimeRepositoryPort;
@@ -77,11 +80,36 @@ public class RecordManualLapTimesService implements RecordManualLapTimeUseCase, 
             return new RecordManualLapTimeResult(existing.get(), false);
         }
         MotorbikeSnapshot motorbike = lookups.motorbike(command.motorbikeId());
-        LayoutRef layout = lookups.venue(command.venueId()).layout(command.layoutId()).orElseThrow(LayoutNotFoundException::new);
-        ManualLapTime time = ManualLapTime.record(
-            command.id(), command.riderId(), layout, motorbike, command.entry(), LocalDate.now(clock), clock.instant());
+        ManualLapTime time = command.trackId() == null
+            ? onLayout(command, lookups.venue(command.venueId()), motorbike)
+            : onTrack(command, lookups.venueOfTrack(command.venueId()), motorbike);
         repository.save(time);
         return new RecordManualLapTimeResult(time, true);
+    }
+
+    /** Como antes de C§1.14: solo el trazado. La pista se guarda si el catálogo la da. */
+    private ManualLapTime onLayout(RecordManualLapTimeCommand command, CatalogVenue venue, MotorbikeSnapshot motorbike) {
+        if (command.layoutId() == null) throw new LayoutRequiredException();
+        LayoutRef layout = venue.layout(command.layoutId()).orElseThrow(LayoutNotFoundException::new);
+        TrackRef track = venue.trackOfLayout(command.layoutId()).map(CatalogVenue.Track::ref).orElse(null);
+        return ManualLapTime.record(command.id(), command.riderId(), venue.ref(), track, layout, motorbike, command.entry(),
+            LocalDate.now(clock), clock.instant());
+    }
+
+    /** C§1.14: con la pista; el trazado según su tipo. */
+    private ManualLapTime onTrack(RecordManualLapTimeCommand command, CatalogVenue venue, MotorbikeSnapshot motorbike) {
+        CatalogVenue.Track track = venue.track(command.trackId()).orElseThrow(() -> new CatalogMismatchException("The track is not in the venue"));
+        LayoutRef layout = null;
+        if (track.isTrailNetwork() || track.layouts().isEmpty()) {
+            if (command.layoutId() != null) throw new CatalogMismatchException("This track has no layouts");
+        } else {
+            if (command.layoutId() == null) throw new LayoutRequiredException();
+            CatalogVenue.Layout chosen = track.layouts().stream().filter(l -> l.id().equals(command.layoutId())).findFirst()
+                .orElseThrow(() -> new CatalogMismatchException("The layout is not in the track"));
+            layout = venue.ref(track, chosen);
+        }
+        return ManualLapTime.record(command.id(), command.riderId(), venue.ref(), track.ref(), layout, motorbike, command.entry(),
+            LocalDate.now(clock), clock.instant());
     }
 
     /** En una importación casi todos los tiempos comparten moto y muchos circuito: se consulta una vez. */
@@ -93,6 +121,16 @@ public class RecordManualLapTimesService implements RecordManualLapTimeUseCase, 
             CatalogVenue venue = venues.get(id);
             if (venue == null) {
                 venue = catalog.findVenue(id).orElseThrow(LayoutNotFoundException::new);
+                venues.put(id, venue);
+            }
+            return venue;
+        }
+
+        /** Con {@code trackId}, un recinto que no existe es {@code CATALOG_MISMATCH} (C§1.14). */
+        CatalogVenue venueOfTrack(VenueId id) {
+            CatalogVenue venue = venues.get(id);
+            if (venue == null) {
+                venue = catalog.findVenue(id).orElseThrow(() -> new CatalogMismatchException("The venue does not exist"));
                 venues.put(id, venue);
             }
             return venue;

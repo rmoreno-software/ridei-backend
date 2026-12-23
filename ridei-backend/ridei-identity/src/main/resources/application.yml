@@ -47,6 +47,14 @@ jwt:
   expiration-ms: 86400000
   refresh-expiration-ms: 604800000
 
+# Token de servei (C§1.5, D1 del pla): clients de servei i la clau pública amb què signen l'asserció.
+identity:
+  service-clients:
+    ridei-sessions:
+      public-key: ${SESSIONS_SERVICE_PUBLIC_KEY:}
+  service-token:
+    ttl: 15m
+
 cloudflare:
   r2:
     account-id: ${R2_ACCOUNT_ID}

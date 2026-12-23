@@ -49,7 +49,6 @@ import com.ridei.sessions.domain.model.TimeSource;
 import com.ridei.sessions.domain.model.TrackCondition;
 import com.ridei.sessions.domain.model.VenueId;
 import com.ridei.sessions.domain.port.out.GaragePort;
-import com.ridei.sessions.domain.port.out.LayoutCatalogPort;
 import com.ridei.sessions.domain.port.out.ManualLapTimeRepositoryPort;
 import com.ridei.sessions.domain.port.out.VenueCatalogPort;
 import com.ridei.sessions.domain.service.CatalogMatcher;
@@ -96,14 +95,14 @@ class ManualLapTimeUseCasesTest {
         catalog = new FakeCatalog(List.of(CALAFAT, MONTMELO, CASTELLOLI, ALCARRAS));
         Clock clock = Clock.fixed(Instant.parse("2026-11-28T18:00:00Z"), ZoneOffset.UTC);
         GaragePort garage = id -> id.equals(R6.motorbikeId()) ? Optional.of(R6) : id.equals(CBR.motorbikeId()) ? Optional.of(CBR) : Optional.empty();
-        LayoutCatalogPort layouts = (venue, layout) -> layout.equals(LAYOUT.layoutId()) ? Optional.of(LAYOUT) : Optional.empty();
         record = new RecordManualLapTimesService(manualTimes, catalog, garage, clock);
         manage = new ManualLapTimesService(manualTimes);
         preview = new PreviewManualTimesImportService(catalog, clock);
         records = new PersonalRecordsService(sessions, manualTimes);
         InMemoryTelemetry telemetry = new InMemoryTelemetry();
         listSessions = new ListSessionsService(sessions, telemetry);
-        recordSession = new RecordSessionService(sessions, telemetry, layouts, garage, clock);
+        recordSession = new ProcessingTestKit(sessions, telemetry, ProcessingTestKit.FakeSiteCatalog.fromLayouts(() -> List.of(LAYOUT)), clock)
+            .recordService(garage);
     }
 
     @Test

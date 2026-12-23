@@ -44,7 +44,7 @@ public class LapAnalysisService implements GetLapTraceUseCase, GetCornerAnalysis
     @Transactional(readOnly = true)
     public LapTrace trace(RiderId riderId, SessionId sessionId, int lapNumber) {
         // Orden de errores (D9): sesión ajena o inexistente (404), vuelta inexistente (404), sin muestras (422).
-        Session session = OwnedSessions.require(sessionRepository, riderId, sessionId);
+        Session session = OwnedSessions.requireLayoutTiming(OwnedSessions.require(sessionRepository, riderId, sessionId));
         session.timing().lap(lapNumber).orElseThrow(LapNotFoundException::new);
         Telemetry telemetry = OwnedSessions.storedTelemetryOf(telemetryRepository, session);
         return session.analyze(telemetry).trace(lapNumber).orElseThrow(LapNotFoundException::new);
@@ -54,7 +54,7 @@ public class LapAnalysisService implements GetLapTraceUseCase, GetCornerAnalysis
     @Transactional(readOnly = true)
     public LapTrace idealTrace(RiderId riderId, SessionId sessionId) {
         // Orden de errores (D9): sesión ajena o inexistente (404), sin muestras (422), sin vuelta ideal (422).
-        Session session = OwnedSessions.require(sessionRepository, riderId, sessionId);
+        Session session = OwnedSessions.requireLayoutTiming(OwnedSessions.require(sessionRepository, riderId, sessionId));
         Telemetry telemetry = OwnedSessions.storedTelemetryOf(telemetryRepository, session);
         return session.analyze(telemetry).idealTrace().orElseThrow(NoValidLapsException::new);
     }
@@ -83,7 +83,7 @@ public class LapAnalysisService implements GetLapTraceUseCase, GetCornerAnalysis
     @Transactional(readOnly = true)
     public Optional<ReferenceLap> reference(RiderId riderId, LayoutId layoutId, MotorbikeId motorbikeId) {
         Optional<Session> holder = sessionRepository.findByRider(riderId).stream()
-            .filter(s -> s.layout().layoutId().equals(layoutId) && s.motorbike().motorbikeId().equals(motorbikeId))
+            .filter(s -> s.layout() != null && s.layout().layoutId().equals(layoutId) && s.motorbike().motorbikeId().equals(motorbikeId))
             .filter(s -> s.bestLap().isPresent())
             .min(Comparator.comparingLong((Session s) -> s.bestLap().map(Lap::durationMillis).orElseThrow()));
         return holder.map(session -> {

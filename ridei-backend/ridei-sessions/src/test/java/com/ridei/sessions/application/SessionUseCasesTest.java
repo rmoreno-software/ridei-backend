@@ -47,7 +47,7 @@ import com.ridei.sessions.domain.model.TelemetrySample;
 import com.ridei.sessions.domain.model.TrackCondition;
 import com.ridei.sessions.domain.model.VenueId;
 import com.ridei.sessions.domain.port.out.GaragePort;
-import com.ridei.sessions.domain.port.out.LayoutCatalogPort;
+import com.ridei.sessions.domain.model.TrackId;
 import com.ridei.sessions.domain.port.out.SessionRepositoryPort;
 import com.ridei.sessions.domain.port.out.TelemetryRepositoryPort;
 import com.ridei.sessions.infrastructure.adapter.in.rest.RecordSessionRequestDTO;
@@ -73,7 +73,8 @@ class SessionUseCasesTest {
     BackfillLapSpeedsService backfill;
     /** El catálogo de circuitos: se puede cambiar o borrar un trazado, o hacer que falle si se le llama. */
     Map<LayoutId, LayoutSnapshot> catalogLayouts;
-    boolean catalogMustNotBeCalled;
+    ProcessingTestKit.FakeSiteCatalog catalog;
+    ProcessingTestKit kit;
 
     @BeforeEach
     void setUp() {
@@ -81,16 +82,13 @@ class SessionUseCasesTest {
         telemetry = new InMemoryTelemetry();
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         catalogLayouts = new HashMap<>(Map.of(LAYOUT.layoutId(), LAYOUT, SpeedFixture.LAYOUT_ID, SpeedFixture.LAYOUT));
-        catalogMustNotBeCalled = false;
-        LayoutCatalogPort catalog = (venue, layout) -> {
-            if (catalogMustNotBeCalled) throw new AssertionError("circuits must not be called");
-            return Optional.ofNullable(catalogLayouts.get(layout));
-        };
+        catalog = ProcessingTestKit.FakeSiteCatalog.fromLayouts(() -> catalogLayouts.values());
+        kit = new ProcessingTestKit(sessions, telemetry, catalog, clock);
         // el garaje solo conoce la R6 (en producción responde con las motos del token)
         GaragePort garage = id -> id.equals(R6.motorbikeId()) ? Optional.of(R6) : Optional.empty();
-        record = new RecordSessionService(sessions, telemetry, catalog, garage, clock);
+        record = kit.recordService(garage);
         list = new ListSessionsService(sessions, telemetry);
-        manage = new ManageSessionService(sessions, telemetry, catalog, clock);
+        manage = kit.manageService();
         analysis = new LapAnalysisService(sessions, telemetry);
         records = new PersonalRecordsService(sessions, new ManualLapTimeUseCasesTest.InMemoryManualLapTimes());
         backfill = new BackfillLapSpeedsService(sessions, telemetry);
@@ -128,16 +126,29 @@ class SessionUseCasesTest {
     }
 
     @Test
-    void rejectsAMotorbikeThatIsNotInTheRidersGarageAndAnUnknownLayout() {
+    void rejectsAMotorbikeThatIsNotInTheRidersGarage() {
         RecordSessionCommand base = command(SessionId.newId(), ROGER, PROFILE);
         RecordSessionCommand foreignBike = new RecordSessionCommand(base.sessionId(), ROGER, base.venueId(), base.layoutId(),
             MotorbikeId.of("99999999-9999-4999-8999-999999999999"), null, null, null, null, base.samples());
+
+        assertThatThrownBy(() -> record.record(foreignBike)).isInstanceOf(MotorbikeNotFoundException.class);
+        assertThat(sessions.store).isEmpty();
+    }
+
+    @Test
+    @DisplayName("C§1.7 pas 0 — un traçat que ja no existeix ja no es rebutja: la sessió s'accepta, el traçat es descarta i queda pendent de triar-lo")
+    void unknownLayoutIsDiscardedNotRejected() {
+        RecordSessionCommand base = command(SessionId.newId(), ROGER, PROFILE);
         RecordSessionCommand unknownLayout = new RecordSessionCommand(base.sessionId(), ROGER, base.venueId(),
             LayoutId.of("99999999-9999-4999-8999-999999999999"), base.motorbikeId(), null, null, null, null, base.samples());
 
-        assertThatThrownBy(() -> record.record(foreignBike)).isInstanceOf(MotorbikeNotFoundException.class);
-        assertThatThrownBy(() -> record.record(unknownLayout)).isInstanceOf(LayoutNotFoundException.class);
-        assertThat(sessions.store).isEmpty();
+        RecordSessionResult result = record.record(unknownLayout);
+
+        assertThat(result.created()).isTrue();
+        assertThat(result.session().association().layout()).isNull();
+        assertThat(result.session().association().status()).isEqualTo(com.ridei.sessions.domain.model.AssociationStatus.PENDING_LAYOUT_CHOICE);
+        assertThat(result.session().timing().laps()).isEmpty();
+        assertThat(kit.engineHours.store).containsKey(result.session().id());
     }
 
     @Test
@@ -350,10 +361,11 @@ class SessionUseCasesTest {
     @DisplayName("VEL-55 — una subida con la zona «Mart/Olimp» se guarda igualmente, sin zona")
     void invalidTimeZoneIsDropped() {
         List<SampleDTO> samples = threeLaps().samples().stream()
-            .map(s -> new SampleDTO(s.timeMillis(), s.position().latitude(), s.position().longitude(), s.speedMps(), s.accuracyMeters(), null))
+            .map(s -> new SampleDTO(s.timeMillis(), s.position().latitude(), s.position().longitude(), s.speedMps(), s.accuracyMeters(), null, null, null, null))
             .toList();
-        RecordSessionRequestDTO dto = new RecordSessionRequestDTO(SpeedFixture.VENUE_ID.value().toString(),
-            SpeedFixture.LAYOUT_ID.value().toString(), R6.motorbikeId().value().toString(), null, null, null, "Mart/Olimp", samples);
+        RecordSessionRequestDTO dto = new RecordSessionRequestDTO(SpeedFixture.VENUE_ID.value().toString(), null,
+            SpeedFixture.LAYOUT_ID.value().toString(), null, R6.motorbikeId().value().toString(), null, null, null,
+            null, null, null, "Mart/Olimp", samples);
 
         Session session = record.record(dto.toCommand(SessionId.newId(), ROGER)).session();
 
@@ -365,7 +377,7 @@ class SessionUseCasesTest {
     void sessionWithoutSamples() {
         Session session = record.record(speedCommand(threeLaps().samples(), null)).session();
         telemetry.store.remove(session.id());
-        catalogMustNotBeCalled = true;
+        catalog.mustNotBeCalled = true;
 
         assertThatThrownBy(() -> manage.recalculate(ROGER, session.id())).isInstanceOf(SessionHasNoSamplesException.class);
         assertThatThrownBy(() -> analysis.trace(ROGER, session.id(), 1)).isInstanceOf(SessionHasNoSamplesException.class);
@@ -450,6 +462,55 @@ class SessionUseCasesTest {
         @Override
         public List<SessionId> findIdsWithLapsLackingSpeed() {
             return store.values().stream().filter(Session::lacksLapSpeeds).map(Session::id).toList();
+        }
+
+        @Override
+        public Optional<Double> shortestValidNetworkLapMeters(TrackId trackId) {
+            return byTrack(trackId).stream()
+                .filter(s -> s.timingModel() == com.ridei.sessions.domain.model.TimingModel.NETWORK)
+                .flatMap(s -> s.timing().validLaps().stream())
+                .map(Lap::distanceMeters).min(Double::compare);
+        }
+
+        @Override
+        public List<Session> findByPreviousSession(SessionId previous) {
+            return store.values().stream().filter(s -> previous.equals(s.continuation().previousSessionId())).toList();
+        }
+
+        @Override
+        public List<Session> findByTrack(TrackId trackId) {
+            return byTrack(trackId);
+        }
+
+        @Override
+        public List<Session> findByVenue(com.ridei.sessions.domain.model.VenueId venueId) {
+            return store.values().stream()
+                .filter(s -> s.association().venue() != null && s.association().venue().id().equals(venueId))
+                .sorted(Comparator.comparing(Session::startedAt)).toList();
+        }
+
+        @Override
+        public List<Session> findWithoutVenueIntersecting(com.ridei.sessions.domain.model.TraceBounds area) {
+            return store.values().stream()
+                .filter(s -> s.association().venue() == null && s.association().fixedLevel() == com.ridei.sessions.domain.model.FixedLevel.NONE)
+                .filter(s -> {
+                    var b = s.processing().bounds();
+                    return b != null && b.minLatitude() <= area.maxLatitude() && b.maxLatitude() >= area.minLatitude()
+                        && b.minLongitude() <= area.maxLongitude() && b.maxLongitude() >= area.minLongitude();
+                })
+                .sorted(Comparator.comparing(Session::startedAt)).toList();
+        }
+
+        @Override
+        public List<SessionId> findLackingTrackRef() {
+            return store.values().stream().filter(s -> s.association().track() == null && s.association().layout() != null)
+                .map(Session::id).toList();
+        }
+
+        private List<Session> byTrack(TrackId trackId) {
+            return store.values().stream()
+                .filter(s -> s.association().track() != null && s.association().track().id().equals(trackId))
+                .sorted(Comparator.comparing(Session::startedAt)).toList();
         }
     }
 

@@ -18,12 +18,10 @@ public class ConflictApiError extends ApiError {
     public static final String CATALOG_ITEM_ALREADY_EXISTS = "CATALOG_ITEM_ALREADY_EXISTS";
     public static final String CONCURRENT_MODIFICATION = "CONCURRENT_MODIFICATION";
 
-    private final String code;
     private final List<CandidateDTO> candidates;
 
     public ConflictApiError(String code, String message, List<CandidateDTO> candidates) {
-        super(409, "Conflict", message);
-        this.code = code;
+        super(409, "Conflict", message, List.of(), code);
         this.candidates = candidates;
     }
 

@@ -192,8 +192,26 @@ class SessionApiTest {
             mvc.perform(request.header(HttpHeaders.AUTHORIZATION, TestTokens.rider()))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.status").value(422))
-                .andExpect(jsonPath("$.message").value("Session has no stored samples"));
+                .andExpect(jsonPath("$.message").value("Session has no stored samples"))
+                .andExpect(jsonPath("$.code").value("SESSION_HAS_NO_SAMPLES"))
+                .andExpect(jsonPath("$.timestamp").doesNotExist());
         }
+    }
+
+    @Test
+    @DisplayName("D1 — el token de servei rep 403 sense cos fora dels endpoints que el fan servir")
+    void serviceTokenIsRejected() throws Exception {
+        mvc.perform(get(SESSIONS).header(HttpHeaders.AUTHORIZATION, TestTokens.service()))
+            .andExpect(status().isForbidden())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""));
+        org.mockito.Mockito.verifyNoInteractions(listSessions);
+    }
+
+    @Test
+    @DisplayName("END-13 — un pilot rep 403 a /api/v1/sessions/admin/**")
+    void ridersCannotUseAdmin() throws Exception {
+        mvc.perform(get(SESSIONS + "/admin/review-queue").header(HttpHeaders.AUTHORIZATION, TestTokens.rider()))
+            .andExpect(status().isForbidden());
     }
 
     @Test

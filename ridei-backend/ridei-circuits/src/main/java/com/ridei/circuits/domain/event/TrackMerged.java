@@ -17,7 +17,8 @@ public record TrackMerged(
     TrackId target,
     VenueId targetVenue,
     List<LayoutId> movedLayoutIds,
-    Instant occurredAt
+    Instant occurredAt,
+    VenueId sourceVenue
 ) implements DomainEvent {
 
     public TrackMerged {

@@ -145,6 +145,17 @@ Paste the two Base64 values (no `-----BEGIN...-----` headers) into:
 
 `ridei-sessions/src/main/resources/application-local.yml` (git-ignored) needs the datasource above (`jdbc:postgresql://localhost:5432/ridei_sessions`, `ridei_sessions` / `ridei_sessions_dev`) and the same `jwt.public-key`. `CIRCUITS_BASE_URL` / `GARAGE_BASE_URL` default to `localhost:8083` / `:8082`.
 
+Background work in sessions (circuits change-log poller, processing queue) uses a `SERVICE` token from identity, so sessions needs its **own** EC P-256 key pair (without it the log shows `sessions.service-auth.private-key is not configured` every 10 s, and queued jobs are parked):
+
+```bash
+openssl ecparam -name prime256v1 -genkey -noout -out svc.pem
+openssl pkcs8 -topk8 -nocrypt -in svc.pem -outform DER | base64 -w0   # → sessions: service-auth: private-key
+openssl ec -in svc.pem -pubout -outform DER | base64 -w0              # → identity: service-clients: ridei-sessions: public-key
+rm svc.pem
+```
+
+Put the private key in sessions' `application-local.yml` (`sessions.service-auth.private-key`) and the public key in identity's (`identity.service-clients.ridei-sessions.public-key`), then restart **both**.
+
 `ridei-circuits/src/main/resources/application-local.yml` (git-ignored) only needs the `ridei-postgis` datasource above and the same `jwt.public-key` as garage:
 
 ```yaml

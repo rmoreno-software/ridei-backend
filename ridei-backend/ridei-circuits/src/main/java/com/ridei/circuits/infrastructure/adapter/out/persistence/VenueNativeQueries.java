@@ -1,5 +1,6 @@
 package com.ridei.circuits.infrastructure.adapter.out.persistence;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -120,6 +121,71 @@ class VenueNativeQueries {
             """.formatted(POINT, where);
         MapSqlParameterSource params = point(location).addValue("radius", radius.meters());
         return page(sql, "SELECT COUNT(*) FROM venue v WHERE " + where, params, page);
+    }
+
+    record ReviewRow(String kind, UUID venueId, String venueName, UUID trackId, String trackName, Boolean required,
+                     Instant since, UUID gateId, Double leftLat, Double leftLon, Double rightLat, Double rightLon,
+                     String gateStatus, Instant gateCreatedAt) {
+    }
+
+    record ReviewPage(List<ReviewRow> rows, long total) {
+    }
+
+    /**
+     * Cua de revisió del catàleg (C§1.3), amb l'ordre de {@code ReviewItem.QUEUE_ORDER}:
+     * perímetres (necessaris primer) i després portes pendents; els més antics primer.
+     */
+    ReviewPage reviewQueue(UUID venueId, boolean includeOptional, PageRequest page) {
+        String items = """
+            SELECT 'PERIMETER_PENDING' AS kind, 0 AS kind_order, v.id AS venue_id, v.name AS venue_name,
+                   NULL::uuid AS track_id, NULL::text AS track_name,
+                   EXISTS (SELECT 1 FROM track t WHERE %1$s AND t.type = 'TRAIL_NETWORK') AS required,
+                   v.created_at AS since, NULL::uuid AS gate_id,
+                   NULL::float8 AS left_lat, NULL::float8 AS left_lon, NULL::float8 AS right_lat, NULL::float8 AS right_lon,
+                   NULL::text AS gate_status, NULL::timestamptz AS gate_created_at
+            FROM venue v
+            WHERE v.status <> 'MERGED' AND v.perimeter IS NULL
+            UNION ALL
+            SELECT 'GATE_PENDING', 1, v.id, v.name, t.id, t.name, NULL::boolean, g.created_at, g.id,
+                   g.left_lat, g.left_lon, g.right_lat, g.right_lon, g.status, g.created_at
+            FROM track_gate g
+            JOIN track t ON t.id = g.track_id
+            JOIN venue v ON v.id = t.venue_id
+            WHERE g.archived_at IS NULL AND g.status = 'PENDING_REVIEW'
+              AND t.status <> 'MERGED' AND v.status <> 'MERGED'
+            """.formatted(ACTIVE_TRACK_OF_VENUE);
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        List<String> conditions = new ArrayList<>(List.of("TRUE"));
+        if (venueId != null) {
+            conditions.add("q.venue_id = :venueId");
+            params.addValue("venueId", venueId);
+        }
+        if (!includeOptional) conditions.add("(q.kind <> 'PERIMETER_PENDING' OR q.required)");
+        String where = String.join(" AND ", conditions);
+        String sql = """
+            SELECT * FROM (%s) q
+            WHERE %s
+            ORDER BY q.kind_order, COALESCE(q.required, FALSE) DESC, q.since, q.venue_id::text, COALESCE(q.track_id::text, '')
+            LIMIT :limit OFFSET :offset
+            """.formatted(items, where);
+        params.addValue("limit", page.size()).addValue("offset", page.offset());
+        List<ReviewRow> rows = jdbc.query(sql, params, (rs, row) -> new ReviewRow(
+            rs.getString("kind"),
+            rs.getObject("venue_id", UUID.class),
+            rs.getString("venue_name"),
+            rs.getObject("track_id", UUID.class),
+            rs.getString("track_name"),
+            (Boolean) rs.getObject("required"),
+            rs.getTimestamp("since").toInstant(),
+            rs.getObject("gate_id", UUID.class),
+            nullableDouble(rs.getObject("left_lat")),
+            nullableDouble(rs.getObject("left_lon")),
+            nullableDouble(rs.getObject("right_lat")),
+            nullableDouble(rs.getObject("right_lon")),
+            rs.getString("gate_status"),
+            rs.getTimestamp("gate_created_at") != null ? rs.getTimestamp("gate_created_at").toInstant() : null));
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + items + ") q WHERE " + where, params, Long.class);
+        return new ReviewPage(rows, total != null ? total : 0);
     }
 
     /**

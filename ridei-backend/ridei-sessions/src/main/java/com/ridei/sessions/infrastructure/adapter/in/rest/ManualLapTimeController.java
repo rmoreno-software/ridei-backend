@@ -26,6 +26,7 @@ import com.ridei.sessions.application.port.in.ListManualLapTimesUseCase;
 import com.ridei.sessions.application.port.in.PreviewManualTimesImportUseCase;
 import com.ridei.sessions.application.port.in.RecordManualLapTimeUseCase;
 import com.ridei.sessions.domain.model.LayoutId;
+import com.ridei.sessions.domain.model.TrackId;
 import com.ridei.sessions.domain.model.ManualLapTimeId;
 import com.ridei.sessions.domain.model.MotorbikeId;
 import com.ridei.sessions.domain.model.RiderId;
@@ -116,16 +117,18 @@ public class ManualLapTimeController {
         return ManualTimesImportPreviewResponseDTO.fromDomain(previewImport.preview(dto.notes()));
     }
 
-    @Operation(summary = "My manual lap times", description = "Most recent date first. Optional filters: layoutId, motorbikeId.")
+    @Operation(summary = "My manual lap times", description = "Most recent date first. Optional filters: layoutId, trackId, motorbikeId.")
     @GetMapping
     public List<ManualLapTimeResponseDTO> list(
         @RequestParam(required = false) String layoutId,
+        @RequestParam(required = false) String trackId,
         @RequestParam(required = false) String motorbikeId,
         Authentication authentication
     ) {
         ListManualLapTimesQuery query = new ListManualLapTimesQuery(
             rider(authentication),
             layoutId != null ? LayoutId.of(layoutId) : null,
+            trackId != null ? TrackId.of(trackId) : null,
             motorbikeId != null ? MotorbikeId.of(motorbikeId) : null);
         return listManualLapTimes.list(query).stream().map(ManualLapTimeResponseDTO::fromDomain).toList();
     }

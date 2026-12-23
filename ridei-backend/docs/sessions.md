@@ -11,7 +11,7 @@ Ridei (§6).
 | Módulo / paquete | `ridei-sessions` / `com.ridei.sessions` |
 | Puerto | `8084` |
 | Base de datos | `ridei_sessions` en `ridei-postgres` (Postgres 16, sin PostGIS) |
-| Depende de | `ridei-circuits` (trazado, meta y dibujo) y `ridei-garage` (la moto es tuya), solo al **subir**, **recalcular**, **apuntar** tiempos manuales e **importar** notas |
+| Depende de | `ridei-circuits` (catálogo, meta, dibujo, perímetro, paddock, áreas y puerta) y `ridei-garage` (la moto es tuya) con el token del piloto al **subir**, **recalcular**, **asociar**, **apuntar** tiempos manuales e **importar** notas; `ridei-circuits` con el **token de servicio** de identity en segundo plano (cola de procesamiento y registro de cambios del catálogo, §7) |
 
 ## 1. Flujo
 
@@ -34,11 +34,19 @@ GET …/{id}, /ideal-lap, /corners…    todo se calcula desde lo guardado (no l
 - **Idempotencia**: el `sessionId` lo genera la app al empezar a grabar. Si la subida falla
   (cobertura en el paddock), se reintenta con el mismo id sin duplicar. Otro piloto con el mismo
   id → `409`.
-- **Snapshot**: la meta y el dibujo del trazado se copian en la sesión. Si el catálogo cambia
-  (p. ej. se corrige la meta), los tiempos guardados no cambian hasta `POST …/recalculate`.
-- **Token del piloto**: sessions llama a circuits y garage reenviando el `Authorization` de la
-  petición. Así garage decide qué motos son tuyas y circuits aplica su revocación online; no hay
-  credencial de servicio compartida.
+- **Snapshot**: la meta y el dibujo del trazado se copian en la sesión. **Cambia con
+  sesiones-enduro (I4):** si un trazado recibe meta o dibujo nuevos, o cambia la puerta, el
+  perímetro, el paddock o un área del recinto, las sesiones afectadas se **reprocesan solas** a
+  partir del registro de cambios del catálogo (§7.4). `POST …/recalculate` sigue existiendo; si
+  el trazado o la pista se han fusionado, sigue la fusión como el paso 0 de la subida
+  (`CatalogAssociationStep`). Un trazado borrado sin fusión sigue dando el `422` de VEL-28.
+- **Token del piloto**: en las peticiones del piloto, sessions llama a circuits y garage reenviando
+  el `Authorization` de la petición. Así garage decide qué motos son tuyas y circuits aplica su
+  revocación online.
+- **Token de servicio** (sesiones-enduro, D1): lo que corre en segundo plano (cola, registro de
+  cambios, tareas de arranque) pide a identity un token `SERVICE` a cambio de una aserción firmada
+  con la clave ES256 propia de sessions (`sessions.service-auth.private-key`). No es un secreto
+  compartido: identity solo tiene la clave pública.
 
 ## 2. Dominio
 
@@ -159,8 +167,8 @@ token. Una sesión de otro piloto responde `404`, igual que una que no existe. L
 
 | Método y ruta | Pantalla | Respuesta |
 |---|---|---|
-| `PUT /api/v1/sessions/{sessionId}` | subir al acabar la tanda | `201` nueva · `200` ya existía |
-| `GET /api/v1/sessions?motorbikeId=&layoutId=&categoryGroup=` | 02 historial | lista, más reciente primero; cada sesión con `layoutPath` y `finishLine` de su snapshot (miniatura del trazado) |
+| `PUT /api/v1/sessions/{sessionId}` | subir al acabar la tanda | `201` nueva y procesada · `202` nueva, se procesa en segundo plano (`PENDING`) · `200` ya existía |
+| `GET /api/v1/sessions?motorbikeId=&layoutId=&trackId=&categoryGroup=` | 02 historial | lista, más reciente primero; cada sesión con `layoutPath` y `finishLine` de su snapshot (miniatura del trazado; vacío y `null` sin trazado) |
 | `GET /api/v1/sessions/{id}` | 05 resumen + vueltas | detalle |
 | `PATCH /api/v1/sessions/{id}` | renombrar, condiciones, notas | detalle |
 | `DELETE /api/v1/sessions/{id}` | | `204` |
@@ -173,6 +181,12 @@ token. Una sesión de otro piloto responde `404`, igual que una que no existe. L
 | `GET /api/v1/sessions/records?layoutId=&motorbikeId=` | 11 mejor por circuito · 14 ficha de trazado | |
 | `GET /api/v1/sessions/reference-lap?layoutId=&motorbikeId=` | 04 HUD (delta en vivo) | `200` · `204` si aún no hay récord |
 | `…/manual-times…` | 22–22E tiempos manuales | ver §6.1 |
+| `POST /api/v1/sessions/{id}/gate-proposal/confirm` · `…/discard` | resumen de red | detalle (§7.5) |
+| `POST /api/v1/sessions/{id}/gate-marks/preview` · `…/gate-marks` | "Marcar puerta aquí" | vista previa · detalle (§7.5) |
+| `PUT /api/v1/sessions/{id}/association` | asociar, elegir o corregir recinto, pista o trazado | detalle (§7.3) |
+| `GET /api/v1/sessions/engine-hours?motorbikeId=` | garaje | horas de motor por moto (§7.6) |
+| `GET /api/v1/sessions/notices` · `POST …/notices/{id}/ack` | avisos en la app | no leídos · `204` (§7.7) |
+| `…/sessions/admin/…` | administración (`ADMIN`) | cola de revisión, avisos de girar la puerta, impacto (§7.8) |
 
 ### 3.1 Subir una sesión
 
@@ -203,7 +217,8 @@ Content-Type: application/json
 | `accuracy` | recomendado | precisión horizontal en metros |
 | `lean` | opcional | inclinación en grados, + derecha / − izquierda (IMU) |
 
-Entre 10 y 250 000 muestras por sesión y 6 h como máximo. No importa el orden: se ordenan y se
+Entre 10 y 250 000 muestras por sesión. Desde sesiones-enduro, una grabación de más de 6 h ya no
+se rechaza: se parte en continuaciones (§7.2). No importa el orden: se ordenan y se
 quitan los duplicados. El backend tolera lo que los móviles marcan como no válido: una velocidad
 negativa (`-1` en iOS) o fuera de rango se ignora, igual que una inclinación fuera de rango, y una
 `accuracy` negativa o no finita cuenta como desconocida (se conserva el fix). Un fix sin `t`, `lat`
@@ -211,7 +226,10 @@ o `lon`, o en `(0, 0)`, se descarta. Ninguno de estos casos rechaza la sesión. 
 horaria (tzdb, p. ej. `Europe/Madrid`) del móvil al empezar a grabar, para el día de rodada. Es
 opcional: si falta, está vacía, pasa de 64 caracteres o no es una zona de la tzdb, la sesión se
 guarda sin zona. Calafat es `venueId 10000000-…-0009`, `layoutId 30000000-…-0006`
-(Principal). El trazado *Corto* no tiene meta ni dibujo, así que devuelve `422`.
+(Principal). El trazado *Corto* no tiene meta ni dibujo: desde sesiones-enduro la sesión se acepta
+sin vueltas (`layout.timeable: false`, R86). `venueId` y `layoutId` son opcionales, y hay campos
+nuevos (`trackId`, `fixedLevel`, `continuesSessionId`, `altitudeSource`, `pauses`, `alt`,
+`altAccuracy`, `baroAlt`): ver §7.2. La respuesta lleva también los campos de §7.1.
 
 Respuesta (detalle de sesión, también en `GET /{id}`):
 
@@ -256,11 +274,11 @@ Respuesta (detalle de sesión, también en `GET /{id}`):
 
 | Estado | Cuándo |
 |---|---|
-| `400` | JSON mal formado, validación, muestras inválidas (< 10 fixes útiles, coordenadas fuera de rango…) |
+| `400` | JSON mal formado, validación, muestras inválidas (< 10 fixes útiles, coordenadas fuera de rango…), `fixedLevel` incoherente con los ids enviados |
 | `401` | sin token, o token revocado según circuits o garage |
 | `404` | sesión, vuelta o tiempo manual inexistente (o de otro piloto) |
 | `409` | `sessionId` o id de tiempo manual usado por otro piloto; modificación concurrente. Dos subidas simultáneas del mismo piloto con el mismo id se resuelven como un reintento (`200`) |
-| `422` | moto que no está en tu garaje, trazado inexistente, trazado sin meta o dibujo (solo GPS), sesión sin vueltas válidas (ideal, curvas, comparación). `"Session has no stored samples"`: recalcular o pedir `/laps/{n}/trace` o `/ideal-lap/trace` de una sesión sin muestras guardadas. Se comprueba antes de llamar a circuits; en `/laps/{n}/trace`, después del `404` de la vuelta. La comparación, las curvas y `/reference-lap` sin muestras siguen dando `500` |
+| `422` | moto que no está en tu garaje, sesión sin vueltas válidas (ideal, curvas, comparación). Desde sesiones-enduro, un trazado inexistente o sin meta o dibujo **ya no** da `422` al subir: se reasocia o queda sin vueltas. Los errores nuevos llevan `code` (§7.9). `"Session has no stored samples"`: recalcular o pedir `/laps/{n}/trace` o `/ideal-lap/trace` de una sesión sin muestras guardadas. Se comprueba antes de llamar a circuits; en `/laps/{n}/trace`, después del `404` de la vuelta. La comparación, las curvas y `/reference-lap` sin muestras siguen dando `500` |
 | `503` | circuits o garage no responden al subir, recalcular, apuntar o importar. La app debe reintentar la subida más tarde con el mismo id |
 
 ## 4. Persistencia
@@ -276,6 +294,17 @@ Respuesta (detalle de sesión, también en `GET /{id}`):
 - `V3`: `session_lap.min_speed_kmh`/`max_speed_kmh` (rango de cada vuelta).
 - `V4`: `session_lap.has_stop BOOLEAN` (nulo = rango de antes de la v0.3 o sin rango) y
   `riding_session.time_zone VARCHAR(64)` (zona tzdb de grabación, nula si no llegó).
+- `V5` (sesiones-enduro): `riding_session` gana la asociación (`track_id`, tipo y disciplina,
+  `association_status`, `fixed_level`, candidatos, pin sugerido), el procesamiento
+  (`timing_model`, `processing_profile`, `processing_state`, métricas, paradas, idas al paddock,
+  `outside_venue`, propuesta de puerta, `track_context`, recuadro de la traza), las continuaciones y
+  las pausas; los campos del trazado pasan a ser nulables. `session_lap` gana `net_time_ms`,
+  `direction`, `outside_perimeter`, `gate_status` y `source`, y `duration_ms` pasa a ser nulable.
+  `manual_lap_time` gana `track_id`/`track_type` y el trazado pasa a ser nulable. Tablas nuevas:
+  `engine_hours_contribution`, `rider_notice`, `gate_discard`, `gate_crossing`,
+  `gate_flip_dismissal`, `catalog_change_cursor`, `processing_job` y `catalog_merge`. Las sesiones
+  de antes quedan `ASSOCIATED`, fijadas a `LAYOUT` y con el modelo `LAYOUT` (R89, END-99); su pista
+  la rellena `BackfillTrackRefs` al arrancar.
 - `session_telemetry`: muestras en binario comprimido (`TelemetryCodec`, `ridei-bin-v1`, unos 21
   bytes por muestra). Una tanda de 30 min a 10 Hz ocupa ~380 KB.
 
@@ -322,7 +351,7 @@ Se guarda la **precisión** con que se apuntó (`SECONDS` 1:52 · `TENTHS` 1:49.
 | `PUT /api/v1/sessions/manual-times/{id}` | 22B "Guardar tiempo" | `201` nuevo · `200` ya existía (idempotente, el id lo genera la app) |
 | `POST /api/v1/sessions/manual-times/import/preview` | 22C detectar | líneas interpretadas; no guarda nada |
 | `POST /api/v1/sessions/manual-times/batch` | 22C "Guardar 3 tiempos" | todos o ninguno; `201` si alguno es nuevo · `200` |
-| `GET /api/v1/sessions/manual-times?layoutId=&motorbikeId=` | 22E "Antes de Ridei" · 22D historial | lista, fecha más reciente primero |
+| `GET /api/v1/sessions/manual-times?layoutId=&trackId=&motorbikeId=` | 22E "Antes de Ridei" · 22D historial | lista, fecha más reciente primero |
 | `GET /api/v1/sessions/manual-times/{id}` | | detalle |
 | `DELETE /api/v1/sessions/manual-times/{id}` | | `204` |
 
@@ -347,8 +376,15 @@ después de `source` es "Más datos · opcional". `otherLapsMillis` no puede ten
 que `bestLapMillis`, y `lapCount`, si se da, ha de cubrirlas. El lote es
 `{"times": [{"id": "…", …mismos campos}]}`, como máximo 100.
 
-Respuesta: `{id, venue:{id, name}, trackName, layout:{id, name}, motorbike, date, bestLapMillis,
-precision, source, lapCount, trackCondition, tyres, otherLapsMillis, notes, createdAt}`.
+Respuesta: `{id, venue:{id, name}, trackName, track:{id, name, type}, layout:{id, name}, motorbike,
+date, bestLapMillis, precision, source, lapCount, trackCondition, tyres, otherLapsMillis, notes,
+createdAt}`. `track` es `null` en los tiempos de antes de sesiones-enduro.
+
+**Pistas `TRAIL_NETWORK` (C§1.14, R94).** Con `trackId`, `layoutId` pasa a depender de la pista:
+obligatorio en un circuito cerrado con trazados (`422 LAYOUT_REQUIRED`) y prohibido en una
+`TRAIL_NETWORK` o en un circuito sin trazados (`422 CATALOG_MISMATCH`). Una pista que no es del
+recinto también es `CATALOG_MISMATCH`. Sin `trackId`, `layoutId` es obligatorio como antes (`400`).
+Un tiempo sin trazado (`layout: null`) sale en el historial, pero **no** en `/records`.
 
 ### 6.2 Importar desde las notas
 
@@ -381,8 +417,121 @@ trackCondition, notes, tracks}]}`. `status` es `READY` o `NEEDS_REVIEW`. `proble
 `MISSING_CIRCUIT`, `CIRCUIT_NOT_FOUND`, `TRACK_AMBIGUOUS`, `LAYOUT_AMBIGUOUS`, `NO_LAYOUTS`,
 `MISSING_DATE`, `INVALID_DATE`, `MISSING_TIME` o `TIME_OUT_OF_RANGE`. Si hay que elegir pista o
 trazado ("Elegir pista"), `tracks` trae las pistas del complejo con sus trazados
-(`{name, discipline, layouts:[{id, name, isDefault}]}`).
+(`{id, name, discipline, type, layouts:[{id, name, isDefault}]}`; una `TRAIL_NETWORK` sale sin
+trazados). Una línea que cae en una pista `TRAIL_NETWORK` es `READY` con `layout: null` y el
+`trackId` de la pista, y el lote la acepta con `trackId`.
 
 La app enseña la lista, deja corregir lo dudoso y elegir la moto y el origen para todos ("Moto para
 todos · origen"). Después guarda con `POST …/batch`.
 
+## 7. Sesiones de enduro (sesiones-enduro, F1)
+
+Funcional y contrato: `ridei-specs/features/sesiones-enduro` (`funcional.md`, `contracte.md`;
+las referencias `C§x` son del contrato y `Rnn`/`END-nn` del funcional). Plan técnico y desviaciones:
+`pla-backend.md` (§4.1).
+
+Una sesión ya no tiene por qué ir a un trazado. Puede ir a una **red de senderos**
+(`TRAIL_NETWORK`, cronometrada con una **puerta**), a un circuito cerrado (como antes), o a nada.
+
+### 7.1 Asociación, modelo y perfil
+
+- `SessionAssociation` es la fuente de verdad del recinto, la pista y el trazado: `status`
+  (`ASSOCIATED`, `NO_VENUE`, `VENUE_TIE`, `PENDING_TRACK`, `PENDING_LAYOUT_CHOICE`,
+  `PENDING_LAYOUT`), `fixedLevel` (`NONE` → `LAYOUT`: hasta dónde eligió el piloto, R89; ningún
+  reprocesamiento lo cambia), `candidates` (empate) y `suggestedPin` (sin recinto).
+- `ProcessingPolicy` (R54) decide el **modelo** (`LAYOUT`, `NETWORK` o `NONE`) y el **perfil**
+  (`OFF_ROAD` o `CIRCUIT`, con sus umbrales de precisión, hueco de vuelta y velocidad plausible).
+  `Session.layout()` (el snapshot) solo existe con el modelo `LAYOUT` y un trazado cronometrable.
+- `SessionProcessor` hace todo el procesamiento a partir de la telemetría y el recinto
+  (`SiteVenue`: pin, perímetro, paddock, pistas con área, puerta y trazados): métricas
+  (duración, tiempo en movimiento, distancia, desnivel con barómetro o GPS), paradas off-road y en
+  el paddock, `outsideVenue`, vueltas de red (`NetworkLapTimer`, sentido `GATE`/`REVERSE`) o de
+  trazado (`LapTimer`), y la propuesta de puerta (`GateProposer`).
+- El detalle y la lista llevan los campos nuevos de C§1.8 (`processingState`, `track`,
+  `association`, `timingModel`, `processingProfile`, `metrics`, `stops`, `paddockTrips`,
+  `continuation`, `gateProposal`, `gateMarking`…) y las vueltas `netTimeMillis`, `direction`,
+  `outsidePerimeter`, `gateStatus` y `source`. Los nulos se serializan como `null`. Con los modelos
+  `NETWORK` y `NONE` no hay récord, mejor vuelta, ideal ni rango de velocidad, y la ideal, las
+  curvas, la comparación y las trazas responden `422 NOT_AVAILABLE_FOR_TIMING_MODEL`.
+
+### 7.2 Subida (C§1.7)
+
+- `venueId`, `trackId` y `layoutId` son opcionales. Antes de asociar se siguen las fusiones del
+  catálogo (`catalog_merge`, aprendidas del registro de cambios). Si algo ya no cuadra, se descarta
+  ese nivel y los de debajo y la sesión se asocia sola (R13 por la traza, R62 por las áreas de
+  pista). La subida no se rechaza por el catálogo.
+- `fixedLevel` debe ser coherente con los ids (`400` si no). Si falta: `LAYOUT` con `layoutId`,
+  si no `NONE`.
+- Más de 6 h: se parte en continuaciones de 6 h como máximo (`ContinuationSplitter`), con ids UUID
+  v5 deterministas (`ContinuationIds`). Un corte dentro de una pausa cierra la sesión al principio
+  de la pausa. `continuesSessionId` enlaza con la anterior si es del mismo piloto; si no, se
+  ignora sin error. El id se guarda aunque aún no exista (la anterior puede llegar después), pero
+  el detalle, el listado y la respuesta de la subida solo muestran enlaces a sesiones que existen y
+  son del mismo piloto: así no sirve para saber si un id ajeno existe (C§1.7).
+- Las pausas mal formadas o solapadas se descartan sin error.
+- **Cola por pista (R79, D2).** Las sesiones de una misma pista se procesan de una en una
+  (`pg_try_advisory_xact_lock`). Si la pista está libre, la subida procesa y responde `201`; si
+  está ocupada, guarda la sesión `PENDING`, la encola y responde `202`. `ProcessingWorker`
+  (`@Scheduled`, `sessions.processing.worker-delay`, `PT1S`) vacía la cola: un error transitorio
+  (circuits caído, `401`) se reintenta con espera exponencial y la pista espera; cualquier otro
+  error aparca el trabajo y la pista sigue.
+
+### 7.3 Asociar, elegir o corregir (C§1.10)
+
+`PUT /{id}/association` con `{venueId, trackId, layoutId}` o `{noVenue: true}`. Fija el nivel más
+bajo enviado y los de encima, se aplica a toda la cadena de continuaciones y reprocesa la sesión
+y la pista antigua. Una sesión sin traza responde `422 SESSION_HAS_NO_SAMPLES`. El mismo cuerpo
+no reprocesa nada.
+
+### 7.4 Registro de cambios del catálogo (C§1.4)
+
+`CatalogChangesPoller` (`@Scheduled`, `sessions.catalog-changes.poll-delay`, `PT10S`) lee
+`GET /api/v1/circuits/internal/catalog-changes?after=` con el token de servicio, en lotes de 500
+por transacción, con el cursor en `catalog_change_cursor` (`SELECT … FOR UPDATE`). Es idempotente
+por `seq`. Cada tipo reprocesa, reasocia o solo actualiza lo que toca (tabla de C§1.4 y
+`CatalogChangesConsumer`). Una entrada que el dominio rechaza se registra y se salta.
+
+### 7.5 Puerta (C§1.9)
+
+- La propuesta (R7, R8) se calcula al procesar y se guarda en la sesión. `confirm` la crea en
+  circuits (`POST /internal/…/gate`) y reprocesa toda la pista. `discard` (`NOT_THE_START` o
+  `NOT_NOW`) evita proponer cerca durante 30 días; con 2 pilotos `NOT_THE_START`, a nadie (R57) y
+  sale en la cola de revisión.
+- "Marcar puerta aquí" (R58, R88): `preview` cuenta los cruces del piloto en todas sus sesiones de
+  la pista y orienta la línea por el sentido mayoritario. `gate-marks` con `MAJORITY` o `AS_SENT`.
+- `gateProposal.discardedByMe` y `gateMarking` se calculan al leer, con el `trackContext` guardado
+  al procesar (sin llamar a circuits, D11).
+
+### 7.6 Horas de motor (C§1.11)
+
+Cada sesión aporta su tiempo en movimiento una sola vez (`engine_hours_contribution`), también sin
+recinto o pendiente. Se reemplaza al reprocesar y desaparece al borrar la sesión. Las sesiones sin
+traza aportan su duración como estimada. Al arrancar, `StartupBackfillsRunner` crea las
+aportaciones de las sesiones antiguas (después de rellenar su pista). Los tiempos manuales no
+aportan.
+
+### 7.7 Avisos (C§1.12)
+
+`rider_notice`: `VENUE_CHOICE_NEEDED`, `TRACK_CHOICE_NEEDED`, `LAYOUT_CHOICE_NEEDED`, `VENUE_LOST` y
+`LAYOUTS_AVAILABLE` (uno por trazado creado, con todas las sesiones afectadas). Son avisos dentro
+de la app, no push. `ack` es idempotente.
+
+### 7.8 Administración (C§1.13)
+
+`ADMIN` (un piloto recibe `403`):
+
+- `GET /admin/review-queue?venueId=&trackId=&page=&size=`: `GATE_DISCARDED` y `GATE_TO_FLIP`, con
+  el formato y la paginación de la cola de circuits (tamaño por defecto 20). `GATE_TO_FLIP` se
+  calcula al consultar, con la ventana de 90 días.
+- `POST /admin/tracks/{trackId}/gate-flip-warning/dismiss` (`204`).
+- `GET /admin/tracks/{trackId}/gate-impact`: vueltas y pilotos que perderían la puerta;
+  `variantCount` es 0 hasta F2.
+
+### 7.9 Errores nuevos (con `code`)
+
+| Estado | `code` |
+|---|---|
+| `409` | `GATE_ALREADY_EXISTS`, `NO_GATE_PROPOSAL` (también si, al confirmar, circuits ya no tiene la pista o el recinto) |
+| `422` | `NOT_A_TRAIL_NETWORK`, `GATE_PROPOSALS_DISABLED`, `GATE_DIRECTION_REQUIRED`, `GATE_DIRECTION_DECIDED`, `CATALOG_MISMATCH`, `LAYOUT_REQUIRED`, `SESSION_HAS_NO_SAMPLES` (antes sin `code`), `NOT_AVAILABLE_FOR_TIMING_MODEL` |
+| `404` | aviso inexistente o de otro piloto |
+| `503` | circuits rechaza el token de servicio (`401`/`403`): es una avería nuestra, no del piloto. Con el token del piloto, un `401` de circuits sigue siendo `401` |

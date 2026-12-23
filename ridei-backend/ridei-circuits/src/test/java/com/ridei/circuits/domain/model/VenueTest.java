@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +27,62 @@ import com.ridei.circuits.domain.exception.MergedCatalogItemException;
 class VenueTest {
 
     private static final Instant LATER = NOW.plusSeconds(60);
+
+    @Nested
+    class TrackTypes {
+
+        @Test
+        @DisplayName("END-15 — una pista nova d'enduro (sense traçat) és TRAIL_NETWORK")
+        void newEnduroTrackIsATrailNetwork() {
+            Venue venue = alcarras();
+
+            Track enduro = venue.addTrack(track(Discipline.ENDURO, "Corriols"), LATER);
+
+            assertThat(enduro.getType()).isEqualTo(TrackType.TRAIL_NETWORK);
+        }
+
+        @Test
+        @DisplayName("END-15 — la resta de disciplines (també trial i motocròs) són circuit tancat")
+        void otherDisciplinesAreClosedCircuits() {
+            Venue venue = alcarras();
+
+            Track trial = venue.addTrack(track(Discipline.TRIAL, "Trial"), LATER);
+            Track motocross = venue.addTrack(track(Discipline.MOTOCROSS, "Motocross"), LATER);
+
+            assertThat(onlyTrack(venue).getType()).isEqualTo(TrackType.CLOSED_CIRCUIT);
+            assertThat(trial.getType()).isEqualTo(TrackType.CLOSED_CIRCUIT);
+            assertThat(motocross.getType()).isEqualTo(TrackType.CLOSED_CIRCUIT);
+        }
+
+        @Test
+        @DisplayName("END-15 — proposar un recinte amb una pista d'enduro: sense traçat és TRAIL_NETWORK, amb traçat és circuit tancat")
+        void proposedEnduroTrackTypeDependsOnTheLayout() {
+            Venue withoutLayout = venue("Enduro Moià", MONTMELO, track(Discipline.ENDURO, "Corriols"));
+            Venue withLayout = venue("Enduro Fix", MONTMELO, track(Discipline.ENDURO, "Bucle"),
+                layout("Bucle", 3000, null, Direction.CLOCKWISE));
+
+            assertThat(onlyTrack(withoutLayout).getType()).isEqualTo(TrackType.TRAIL_NETWORK);
+            assertThat(onlyTrack(withLayout).getType()).isEqualTo(TrackType.CLOSED_CIRCUIT);
+            assertThat(onlyTrack(withLayout).activeLayouts()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("END-15 — canviar la disciplina d'una pista no en canvia el tipus (I12)")
+        void changingTheDisciplineKeepsTheType() {
+            Venue venue = alcarras();
+            Track enduro = venue.addTrack(track(Discipline.ENDURO, "Corriols"), LATER);
+
+            venue.correctTrack(enduro.getId(), new TrackCorrection(Discipline.MOTOCROSS, null), LATER);
+            venue.correctTrack(onlyTrackOf(venue, Discipline.ROAD_RACING).getId(), new TrackCorrection(Discipline.ENDURO, null), LATER);
+
+            assertThat(venue.track(enduro.getId()).getType()).isEqualTo(TrackType.TRAIL_NETWORK);
+            assertThat(onlyTrackOf(venue, Discipline.ENDURO).getType()).isEqualTo(TrackType.CLOSED_CIRCUIT);
+        }
+
+        private Track onlyTrackOf(Venue venue, Discipline discipline) {
+            return venue.activeTracks().stream().filter(t -> t.getDiscipline() == discipline).findFirst().orElseThrow();
+        }
+    }
 
     @Nested
     class Proposal {

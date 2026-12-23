@@ -22,7 +22,10 @@ import com.ridei.identity.application.SaveOnboardingStep1Service;
 import com.ridei.identity.application.SaveOnboardingStep2Service;
 import com.ridei.identity.application.SaveOnboardingStep4Service;
 import com.ridei.identity.application.SaveOnboardingStep5Service;
+import com.ridei.identity.application.IssueServiceTokenService;
 import com.ridei.identity.application.ValidateTokenService;
+import com.ridei.identity.application.port.in.IssueServiceTokenUseCase;
+import com.ridei.identity.domain.port.out.ServiceClientRegistryPort;
 import com.ridei.identity.application.VerifyEmailService;
 import com.ridei.identity.application.port.in.ChangePasswordUseCase;
 import com.ridei.identity.application.port.in.CheckEmailAvailabilityUseCase;
@@ -91,6 +94,15 @@ public class BeanConfig {
         UserRepositoryPort userRepository
     ) {
         return new ValidateTokenService(jwt, userRepository);
+    }
+
+    @Bean
+    public IssueServiceTokenUseCase issueServiceTokenUseCase(
+        JwtPort jwt,
+        ServiceClientRegistryPort serviceClients,
+        @Value("${identity.service-token.ttl:15m}") java.time.Duration ttl
+    ) {
+        return new IssueServiceTokenService(jwt, serviceClients, ttl);
     }
 
     @Bean

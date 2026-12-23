@@ -41,6 +41,8 @@ import jakarta.servlet.http.HttpServletResponse;
  */
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    static final String SERVICE_ROLE = "SERVICE";
+
     private final PublicKey publicKey;
     private final TokenValidator tokenValidator;
     private final ObjectMapper objectMapper;
@@ -62,7 +64,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7);
             Claims claims = verifyLocally(token);
-            if (claims != null) {
+            if (claims != null && SERVICE_ROLE.equals(claims.get("role", String.class))) {
+                // Token de servei (C§1.5): no es d'un usuari i identity no el pot validar en
+                // linia (no hi ha cap compte ni tv). Val amb la firma i la caducitat; SecurityConfig
+                // en limita l'us a /internal/** i als GET del cataleg.
+                authenticate(claims);
+            } else if (claims != null) {
                 TokenValidationStatus status = tokenValidator.validate(token);
                 if (status == TokenValidationStatus.UNAVAILABLE) {
                     writeServiceUnavailable(response);

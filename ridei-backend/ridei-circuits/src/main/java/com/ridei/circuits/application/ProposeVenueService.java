@@ -11,6 +11,7 @@ import com.ridei.circuits.domain.exception.PossibleDuplicateVenueException;
 import com.ridei.circuits.domain.model.DeduplicationPolicy;
 import com.ridei.circuits.domain.model.Venue;
 import com.ridei.circuits.domain.model.VenueCandidate;
+import com.ridei.circuits.domain.port.out.CatalogChangeLogPort;
 import com.ridei.circuits.domain.port.out.DomainEventPublisherPort;
 import com.ridei.circuits.domain.port.out.VenueRepositoryPort;
 
@@ -35,11 +36,12 @@ public class ProposeVenueService implements ProposeVenueUseCase {
     public ProposeVenueService(
         VenueRepositoryPort repository,
         DomainEventPublisherPort eventPublisher,
+        CatalogChangeLogPort changeLog,
         DeduplicationPolicy policy,
         Clock clock
     ) {
         this.repository = repository;
-        this.store = new VenueStore(repository, eventPublisher);
+        this.store = new VenueStore(repository, eventPublisher, changeLog);
         this.policy = policy;
         this.clock = clock;
     }
@@ -47,6 +49,7 @@ public class ProposeVenueService implements ProposeVenueUseCase {
     @Override
     @Transactional
     public ProposeVenueResult propose(ProposeVenueCommand command) {
+        store.lockChangeLog();
         repository.lockArea(command.location(), policy.venueRadius());
 
         Optional<Venue> samePlace = findBySamePlace(command);

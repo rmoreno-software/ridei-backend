@@ -9,6 +9,10 @@ import org.springframework.stereotype.Component;
 import com.ridei.sessions.domain.model.LapTimePrecision;
 import com.ridei.sessions.domain.model.LayoutId;
 import com.ridei.sessions.domain.model.LayoutRef;
+import com.ridei.sessions.domain.model.TrackId;
+import com.ridei.sessions.domain.model.TrackRef;
+import com.ridei.sessions.domain.model.TrackType;
+import com.ridei.sessions.domain.model.VenueRef;
 import com.ridei.sessions.domain.model.ManualLapEntry;
 import com.ridei.sessions.domain.model.ManualLapTime;
 import com.ridei.sessions.domain.model.ManualLapTimeId;
@@ -56,11 +60,13 @@ class ManualLapTimePersistenceAdapter implements ManualLapTimeRepositoryPort {
         ManualLapEntry entry = t.entry();
         e.id = t.id().value();
         e.riderId = t.riderId().value();
-        e.venueId = t.layout().venueId().value();
-        e.venueName = t.layout().venueName();
-        e.trackName = t.layout().trackName();
-        e.layoutId = t.layout().layoutId().value();
-        e.layoutName = t.layout().layoutName();
+        e.venueId = t.venue().id().value();
+        e.venueName = t.venue().name();
+        e.trackName = t.track() != null ? t.track().name() : t.layout().trackName();
+        e.trackId = t.track() != null ? t.track().id().value() : null;
+        e.trackType = t.track() != null ? t.track().type().name() : null;
+        e.layoutId = t.layout() != null ? t.layout().layoutId().value() : null;
+        e.layoutName = t.layout() != null ? t.layout().layoutName() : null;
         e.motorbikeId = t.motorbike().motorbikeId().value();
         e.motorbikeName = t.motorbike().displayName();
         e.motorbikeCategory = t.motorbike().category();
@@ -79,13 +85,18 @@ class ManualLapTimePersistenceAdapter implements ManualLapTimeRepositoryPort {
     }
 
     private static ManualLapTime toDomain(ManualLapTimeJpaEntity e) {
-        LayoutRef layout = new LayoutRef(VenueId.of(e.venueId), e.venueName, e.trackName, LayoutId.of(e.layoutId), e.layoutName);
+        LayoutRef layout = e.layoutId == null ? null
+            : new LayoutRef(VenueId.of(e.venueId), e.venueName, e.trackName, LayoutId.of(e.layoutId), e.layoutName);
+        // La disciplina no es guarda: els temps manuals no la fan servir.
+        TrackRef track = e.trackId == null ? null
+            : new TrackRef(TrackId.of(e.trackId), e.trackName, null, TrackType.valueOf(e.trackType));
         MotorbikeSnapshot motorbike = new MotorbikeSnapshot(
             MotorbikeId.of(e.motorbikeId), e.motorbikeName, e.motorbikeCategory, e.motorbikeCategoryGroup);
         ManualLapEntry entry = new ManualLapEntry(
             e.lapDate, e.bestLapMs, LapTimePrecision.valueOf(e.lapPrecision), TimeSource.valueOf(e.timeSource), e.lapCount,
             e.trackCondition != null ? TrackCondition.valueOf(e.trackCondition) : null, e.tyres,
             e.otherLapsMs != null ? Arrays.asList(e.otherLapsMs) : List.of(), e.notes);
-        return ManualLapTime.reconstitute(ManualLapTimeId.of(e.id), RiderId.of(e.riderId), layout, motorbike, entry, e.createdAt);
+        return ManualLapTime.reconstitute(ManualLapTimeId.of(e.id), RiderId.of(e.riderId),
+            new VenueRef(VenueId.of(e.venueId), e.venueName), track, layout, motorbike, entry, e.createdAt);
     }
 }

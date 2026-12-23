@@ -89,6 +89,7 @@ Environment variables are stored in two plain files per service, split by sensit
 |---|---|---|
 | `JWT_PRIVATE_KEY` | `secrets.env` | Base64 PKCS8-encoded EC private key (P-256). Only identity holds this. Replaces the old `JWT_SECRET` (HS256) — see [§5](#5-jwt-signing-keys-es256-shared-across-services). |
 | `JWT_PUBLIC_KEY` | `secrets.env` | Base64 X.509-encoded EC public key, matching the private key above. Also copied into `ridei-garage`'s `secrets.env`. |
+| `SESSIONS_SERVICE_PUBLIC_KEY` | `app.env` | Optional until sessions is deployed. Base64 X.509 EC P-256 **public** key of `ridei-sessions`' service key pair (sesiones-enduro, D1): identity checks with it the assertion sessions signs to get a `SERVICE` token (`POST /api/v1/auth/service-token`). Empty: no service token is issued. Not a secret. |
 | `R2_ACCESS_KEY` / `R2_SECRET_KEY` / etc. | `secrets.env` | Cloudflare R2 credentials for profile picture uploads. |
 | `GOOGLE_CLIENT_ID` | `app.env` | Not secret, but kept alongside other config. |
 | *(DB credentials)* | `secrets.env` | Whatever names `application.yml` currently references for the datasource. |
@@ -252,6 +253,8 @@ Session recording and lap analysis (see [sessions.md](sessions.md)). Follow §3.
 | `JWT_PUBLIC_KEY` | `secrets.env` | Byte-for-byte the same as `ridei-identity`'s |
 | `CIRCUITS_BASE_URL` | `app.env` | Optional, default `http://localhost:8083` |
 | `GARAGE_BASE_URL` | `app.env` | Optional, default `http://localhost:8082` |
+| `IDENTITY_BASE_URL` | `app.env` | Optional, default `http://localhost:8081` — where sessions asks for its service token |
+| `SESSIONS_SERVICE_PRIVATE_KEY` | `secrets.env` | Base64 PKCS#8 EC P-256 private key of sessions' **own** service key pair (not identity's JWT key). Its public half goes in identity's `SESSIONS_SERVICE_PUBLIC_KEY`. Needed by the background work (processing queue, circuits change log, startup backfills). **Required:** without it the change log is never read, and queued sessions (uploads to a busy track, reprocessing) are parked and stay `PENDING`/`REPROCESSING`; only uploads to a free track are processed with the rider's token. Generate it like the JWT pair (§5) |
 
 Provisioning, once (no superuser-only extensions needed):
 
@@ -283,7 +286,7 @@ WantedBy=multi-user.target
 
 Then `sudo systemctl edit ridei-sessions` with the two `EnvironmentFile=` lines (`/etc/ridei-sessions/app.env`, `/etc/ridei-sessions/secrets.env`). Check them with `systemctl cat`, then `daemon-reload` and `enable --now`.
 
-- **Deploy order:** identity → garage → circuits → sessions.
+- **Deploy order:** identity → garage → circuits → sessions. With sesiones-enduro, identity must already have `SESSIONS_SERVICE_PUBLIC_KEY` and circuits must have V11 (change log) before sessions starts. On its first start, sessions runs Flyway V5 and the one-off backfills (track refs, then engine hours); they are idempotent.
 - **Cloudflare ingress:** add a `path: /api/v1/sessions/*` → `http://localhost:8084` rule **before** the identity fallback (§7).
 - **Backups:** add `ridei-postgres:ridei:ridei_sessions` to `BACKUP_TARGETS` in `/etc/ridei-backup/backup.env` (already in `backup.env.example`).
 - **Smoke test:** `GET https://api.rideiapp.com/api/v1/sessions` with a real token → `200 []`. Without a token → `401`.

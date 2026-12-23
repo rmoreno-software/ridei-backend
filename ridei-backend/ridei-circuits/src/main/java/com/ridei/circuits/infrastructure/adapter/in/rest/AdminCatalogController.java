@@ -1,20 +1,24 @@
 package com.ridei.circuits.infrastructure.adapter.in.rest;
 
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ridei.circuits.application.MergeLayoutsCommand;
 import com.ridei.circuits.application.MergeTracksCommand;
 import com.ridei.circuits.application.MergeVenuesCommand;
+import com.ridei.circuits.application.ReviewQueueQuery;
 import com.ridei.circuits.application.SetDefaultLayoutCommand;
 import com.ridei.circuits.application.UpdateLayoutCommand;
 import com.ridei.circuits.application.UpdateTrackCommand;
 import com.ridei.circuits.application.UpdateVenueCommand;
+import com.ridei.circuits.application.port.in.GetReviewQueueUseCase;
 import com.ridei.circuits.application.port.in.MergeLayoutsUseCase;
 import com.ridei.circuits.application.port.in.MergeTracksUseCase;
 import com.ridei.circuits.application.port.in.MergeVenuesUseCase;
@@ -26,6 +30,7 @@ import com.ridei.circuits.application.port.in.VerifyLayoutUseCase;
 import com.ridei.circuits.application.port.in.VerifyTrackUseCase;
 import com.ridei.circuits.application.port.in.VerifyVenueUseCase;
 import com.ridei.circuits.domain.model.LayoutId;
+import com.ridei.circuits.domain.model.PageRequest;
 import com.ridei.circuits.domain.model.TrackId;
 import com.ridei.circuits.domain.model.VenueId;
 
@@ -55,6 +60,23 @@ public class AdminCatalogController {
     private final UpdateVenueUseCase updateVenueUseCase;
     private final UpdateTrackUseCase updateTrackUseCase;
     private final UpdateLayoutUseCase updateLayoutUseCase;
+    private final GetReviewQueueUseCase getReviewQueueUseCase;
+
+    // ── Cua de revisió (C§1.3) ──────────────────────────────────────────────────────────
+
+    @Operation(summary = "Catalog review queue",
+        description = "PERIMETER_PENDING (required ones first) and then GATE_PENDING, oldest first. venueId optional; includeOptional=false hides optional perimeters. Paginated like GET /venues (size ≤ 100, default 20). The gate proposals and direction part of the queue lives in ridei-sessions.")
+    @GetMapping("/review-queue")
+    public PageResponseDTO<ReviewItemDTO> reviewQueue(
+        @RequestParam(required = false) String venueId,
+        @RequestParam(defaultValue = "true") boolean includeOptional,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "20") int size
+    ) {
+        ReviewQueueQuery query = new ReviewQueueQuery(venueId != null ? VenueId.of(venueId) : null, includeOptional,
+            PageRequest.of(page, size));
+        return PageResponseDTO.fromDomain(getReviewQueueUseCase.reviewQueue(query), ReviewItemDTO::fromDomain);
+    }
 
     // ── Verificación ────────────────────────────────────────────────────────────────────
 

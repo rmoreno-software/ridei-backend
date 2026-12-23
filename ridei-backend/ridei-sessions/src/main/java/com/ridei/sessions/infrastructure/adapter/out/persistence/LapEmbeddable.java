@@ -13,10 +13,12 @@ class LapEmbeddable {
 
     @Column(name = "lap_number", nullable = false)
     int lapNumber;
-    @Column(name = "started_at", nullable = false)
+    /** {@code null} en una volta de xarxa sense inici fiable (R69). */
+    @Column(name = "started_at")
     Instant startedAt;
-    @Column(name = "duration_ms", nullable = false)
-    long durationMs;
+    /** {@code null} en una volta de xarxa sense temps (R69). */
+    @Column(name = "duration_ms")
+    Long durationMs;
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "sector_ms", nullable = false, columnDefinition = "bigint[]")
     Long[] sectorMs;
@@ -32,4 +34,14 @@ class LapEmbeddable {
     /** {@code null} si el rango se calculó antes de V4 o la vuelta no tiene rango. */
     @Column(name = "has_stop")
     Boolean hasStop;
+    @Column(name = "net_time_ms")
+    Long netTimeMs;
+    @Column
+    String direction;
+    @Column(name = "outside_perimeter")
+    Boolean outsidePerimeter;
+    @Column(name = "gate_status")
+    String gateStatus;
+    @Column(nullable = false)
+    String source;
 }

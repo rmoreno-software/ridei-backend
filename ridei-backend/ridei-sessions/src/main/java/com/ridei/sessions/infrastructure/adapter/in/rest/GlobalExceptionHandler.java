@@ -1,6 +1,7 @@
 package com.ridei.sessions.infrastructure.adapter.in.rest;
 
 import java.util.List;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +17,16 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import com.ridei.sessions.domain.exception.CatalogMismatchException;
+import com.ridei.sessions.domain.exception.GateAlreadyExistsException;
+import com.ridei.sessions.domain.exception.GateDirectionDecidedException;
+import com.ridei.sessions.domain.exception.GateDirectionRequiredException;
+import com.ridei.sessions.domain.exception.GateProposalsDisabledException;
+import com.ridei.sessions.domain.exception.LayoutRequiredException;
+import com.ridei.sessions.domain.exception.NoGateProposalException;
+import com.ridei.sessions.domain.exception.NotATrailNetworkException;
+import com.ridei.sessions.domain.exception.NotAvailableForTimingModelException;
+import com.ridei.sessions.domain.exception.NoticeNotFoundException;
 import com.ridei.sessions.domain.exception.ExternalServiceUnavailableException;
 import com.ridei.sessions.domain.exception.LapNotFoundException;
 import com.ridei.sessions.domain.exception.LayoutNotFoundException;
@@ -56,8 +67,32 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
-    @ExceptionHandler({LayoutNotFoundException.class, MotorbikeNotFoundException.class, LayoutNotTimeableException.class, NoValidLapsException.class,
-        SessionHasNoSamplesException.class})
+    /** Errors amb {@code code} (contracte sesiones-enduro §3). */
+    private static final Map<Class<? extends RuntimeException>, Coded> CODED = Map.ofEntries(
+        Map.entry(GateAlreadyExistsException.class, new Coded(HttpStatus.CONFLICT, "GATE_ALREADY_EXISTS")),
+        Map.entry(NoGateProposalException.class, new Coded(HttpStatus.CONFLICT, "NO_GATE_PROPOSAL")),
+        Map.entry(NotATrailNetworkException.class, new Coded(HttpStatus.UNPROCESSABLE_ENTITY, "NOT_A_TRAIL_NETWORK")),
+        Map.entry(GateProposalsDisabledException.class, new Coded(HttpStatus.UNPROCESSABLE_ENTITY, "GATE_PROPOSALS_DISABLED")),
+        Map.entry(GateDirectionRequiredException.class, new Coded(HttpStatus.UNPROCESSABLE_ENTITY, "GATE_DIRECTION_REQUIRED")),
+        Map.entry(GateDirectionDecidedException.class, new Coded(HttpStatus.UNPROCESSABLE_ENTITY, "GATE_DIRECTION_DECIDED")),
+        Map.entry(CatalogMismatchException.class, new Coded(HttpStatus.UNPROCESSABLE_ENTITY, "CATALOG_MISMATCH")),
+        Map.entry(LayoutRequiredException.class, new Coded(HttpStatus.UNPROCESSABLE_ENTITY, "LAYOUT_REQUIRED")),
+        Map.entry(NotAvailableForTimingModelException.class, new Coded(HttpStatus.UNPROCESSABLE_ENTITY, "NOT_AVAILABLE_FOR_TIMING_MODEL")),
+        Map.entry(SessionHasNoSamplesException.class, new Coded(HttpStatus.UNPROCESSABLE_ENTITY, "SESSION_HAS_NO_SAMPLES")));
+
+    private record Coded(HttpStatus status, String code) {}
+
+    @ExceptionHandler({GateAlreadyExistsException.class, NoGateProposalException.class, NotATrailNetworkException.class,
+        GateProposalsDisabledException.class, GateDirectionRequiredException.class, GateDirectionDecidedException.class,
+        CatalogMismatchException.class, LayoutRequiredException.class, NotAvailableForTimingModelException.class,
+        SessionHasNoSamplesException.class, NoticeNotFoundException.class})
+    public ResponseEntity<ApiError> handleDomain(RuntimeException ex) {
+        Coded coded = CODED.get(ex.getClass());
+        if (coded == null) return error(HttpStatus.NOT_FOUND, ex.getMessage());
+        return coded(coded.status(), coded.code(), ex);
+    }
+
+    @ExceptionHandler({LayoutNotFoundException.class, MotorbikeNotFoundException.class, LayoutNotTimeableException.class, NoValidLapsException.class})
     public ResponseEntity<ApiError> handleUnprocessable(RuntimeException ex) {
         return error(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
     }
@@ -95,5 +130,9 @@ public class GlobalExceptionHandler {
 
     private static ResponseEntity<ApiError> status(HttpStatus status, ApiError body) {
         return ResponseEntity.status(status).body(body);
+    }
+
+    private static ResponseEntity<ApiError> coded(HttpStatus status, String code, RuntimeException ex) {
+        return ResponseEntity.status(status).body(ApiError.withCode(status.value(), status.getReasonPhrase(), code, ex.getMessage()));
     }
 }

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.hibernate.annotations.ColumnTransformer;
 import org.hibernate.annotations.Fetch;
 import org.hibernate.annotations.FetchMode;
 
@@ -87,6 +88,20 @@ public class VenueJpaEntity {
     @Version
     private Long version;
 
+    @Column(columnDefinition = "geometry(Polygon,4326)")
+    @ColumnTransformer(read = "ST_AsText(perimeter, 6)", write = "ST_GeomFromText(?, 4326)")
+    private String perimeter;
+
+    /**
+     * Actiu i arxivats (R85). Amb {@code orphanRemoval}: esborrar el paddock (C§1.2) el treu de la
+     * taula; els arxivats per un perímetre s'hi queden. Els paddocks no canvien mai de recinte (les
+     * fusions de recintes amb paddock es rebutgen).
+     */
+    @OneToMany(mappedBy = "venue", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Fetch(FetchMode.SUBSELECT)
+    @OrderBy("id ASC")
+    private List<PaddockJpaEntity> paddocks = new ArrayList<>();
+
     @OneToMany(mappedBy = "venue", cascade = CascadeType.ALL)
     @Fetch(FetchMode.SUBSELECT)
     @OrderBy("createdAt ASC, id ASC")
@@ -110,6 +125,10 @@ public class VenueJpaEntity {
         entity.tracks = venue.getTracks().stream()
             .map(track -> TrackJpaEntity.fromDomain(track, entity))
             .collect(Collectors.toCollection(ArrayList::new));
+        entity.perimeter = PolygonWkt.toWkt(venue.getPerimeter());
+        entity.paddocks = venue.getPaddocks().stream()
+            .map(paddock -> PaddockJpaEntity.fromDomain(paddock, entity))
+            .collect(Collectors.toCollection(ArrayList::new));
         return entity;
     }
 
@@ -126,7 +145,9 @@ public class VenueJpaEntity {
             createdAt,
             updatedAt,
             version,
-            tracks.stream().map(TrackJpaEntity::toDomain).toList()
+            tracks.stream().map(TrackJpaEntity::toDomain).toList(),
+            PolygonWkt.fromWkt(perimeter),
+            paddocks.stream().map(PaddockJpaEntity::toDomain).toList()
         );
     }
 }

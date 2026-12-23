@@ -16,10 +16,282 @@
     "name" : "Admin",
     "description" : "Administración del catálogo. Requiere un token con rol ADMIN."
   }, {
+    "name" : "Internal",
+    "description" : "Només per a altres serveis de Ridei, amb token de servei."
+  }, {
     "name" : "Venues",
     "description" : "Catálogo de circuitos para cualquier usuario autenticado: búsqueda y propuestas."
   } ],
   "paths" : {
+    "/api/v1/circuits/admin/venues/{venueId}/tracks/{trackId}/gate" : {
+      "put" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Create or move the gate",
+        "description" : "line = [left, right] looking in the gate's direction. Stays VERIFIED and re-enables proposals. 422 NOT_A_TRAIL_NETWORK on a closed circuit.",
+        "operationId" : "placeGate",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "trackId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GateLineRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Delete the gate",
+        "description" : "With disableProposals=true, marks \"don't propose any more\" (R60). 404 GATE_NOT_FOUND without gate. Check the impact in sessions first.",
+        "operationId" : "deleteGate",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "trackId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "disableProposals",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/circuits/admin/venues/{venueId}/tracks/{trackId}/gate-proposals" : {
+      "put" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Enable or disable gate proposals",
+        "description" : "Idempotent. Leaves GATE_PROPOSALS_CHANGED in the change log when it changes.",
+        "operationId" : "setGateProposals",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "trackId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GateProposalsRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/circuits/admin/venues/{venueId}/tracks/{trackId}/default-layout/{layoutId}" : {
       "put" : {
         "tags" : [ "Admin" ],
@@ -55,6 +327,416 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TrackResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/circuits/admin/venues/{venueId}/tracks/{trackId}/area" : {
+      "put" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Draw or change a track area",
+        "description" : "Must be inside the perimeter (400 OUTSIDE_PERIMETER; 422 PERIMETER_REQUIRED without perimeter). Any track type.",
+        "operationId" : "setTrackArea",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "trackId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PolygonRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Delete a track area",
+        "description" : "Idempotent.",
+        "operationId" : "removeTrackArea",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "trackId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/circuits/admin/venues/{venueId}/perimeter" : {
+      "put" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Draw or change the perimeter",
+        "description" : "Clips or archives what falls outside (R85). Needs confirmPaddockArchive=true if the paddock would be archived (409 PADDOCK_ARCHIVE_NOT_CONFIRMED). restore[] reactivates restorable elements with the same id (422 NOT_RESTORABLE; 409 GATE_ALREADY_EXISTS).",
+        "operationId" : "setPerimeter",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PerimeterRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/circuits/admin/venues/{venueId}/paddock" : {
+      "put" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Draw or change the paddock",
+        "description" : "Must be inside the perimeter (400 OUTSIDE_PERIMETER; 422 PERIMETER_REQUIRED without perimeter).",
+        "operationId" : "setPaddock",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PolygonRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Delete the paddock",
+        "description" : "Idempotent: without paddock, 200 and nothing changes.",
+        "operationId" : "removePaddock",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
                 }
               }
             }
@@ -469,6 +1151,94 @@
         }
       }
     },
+    "/api/v1/circuits/internal/venues/{venueId}/tracks/{trackId}/gate" : {
+      "post" : {
+        "tags" : [ "Internal" ],
+        "summary" : "Create a rider's gate",
+        "description" : "PENDING_REVIEW. Not idempotent: 409 GATE_ALREADY_EXISTS the second time. 422 GATE_PROPOSALS_DISABLED or NOT_A_TRAIL_NETWORK.",
+        "operationId" : "createRiderGate",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "trackId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GateLineRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/circuits/admin/venues/{venueId}/verify" : {
       "post" : {
         "tags" : [ "Admin" ],
@@ -490,6 +1260,252 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/circuits/admin/venues/{venueId}/tracks/{trackId}/gate/verify" : {
+      "post" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Verify the gate",
+        "description" : "PENDING_REVIEW → VERIFIED. Moves nothing. 404 GATE_NOT_FOUND without gate.",
+        "operationId" : "verifyGate",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "trackId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/circuits/admin/venues/{venueId}/tracks/{trackId}/gate/flip" : {
+      "post" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Flip the gate",
+        "description" : "Swaps left and right; stays VERIFIED. Not idempotent: every call flips it.",
+        "operationId" : "flipGate",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "trackId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VenueResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "404" : {
+            "description" : "Venue, track or layout not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict. `code` indicates the case:\n- `POSSIBLE_DUPLICATE_VENUE`: nearby venue(s) with a similar name; `candidates` sorted by similarity. Resend with `confirmedNotDuplicate: true` to create it anyway.\n- `DUPLICATE_TRACK` / `DUPLICATE_LAYOUT`: `candidates[0]` is the existing item.\n- `CATALOG_ITEM_MERGED`: the item was merged; operate on the canonical one.\n- `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION`: concurrent write; reload and retry.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictApiError"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/circuits/admin/venues/{venueId}/perimeter/preview" : {
+      "post" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Preview a perimeter",
+        "description" : "What a new perimeter would clip or archive (paddock, track areas, gates) and what it would make restorable. Saves nothing.",
+        "operationId" : "previewPerimeter",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PolygonRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PerimeterImpactResponseDTO"
                 }
               }
             }
@@ -1393,10 +2409,222 @@
           }
         }
       }
+    },
+    "/api/v1/circuits/internal/catalog-changes" : {
+      "get" : {
+        "tags" : [ "Internal" ],
+        "summary" : "Catalog change log",
+        "description" : "Entries with seq > after, in seq order (assigned in commit order). limit 1–1000, default 500. Empty: lastSeq = after.",
+        "operationId" : "catalogChanges",
+        "parameters" : [ {
+          "name" : "after",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64",
+            "default" : 0
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 500
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CatalogChangesResponseDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/circuits/admin/review-queue" : {
+      "get" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Catalog review queue",
+        "description" : "PERIMETER_PENDING (required ones first) and then GATE_PENDING, oldest first. venueId optional; includeOptional=false hides optional perimeters. Paginated like GET /venues (size ≤ 100, default 20). The gate proposals and direction part of the queue lives in ridei-sessions.",
+        "operationId" : "reviewQueue",
+        "parameters" : [ {
+          "name" : "venueId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "includeOptional",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : true
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 0
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PageResponseDTOReviewItemDTO"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid input: `details` lists the problems",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing, invalid, expired or revoked access token (no body)"
+          },
+          "403" : {
+            "description" : "The token does not have role ADMIN (no body)"
+          },
+          "503" : {
+            "description" : "ridei-identity unreachable to validate the token; retry later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components" : {
     "schemas" : {
+      "GateLineRequestDTO" : {
+        "required" : [ "line" ],
+        "type" : "object",
+        "properties" : {
+          "line" : {
+            "maxItems" : 2,
+            "minItems" : 2,
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PathPointDTO"
+            }
+          }
+        }
+      },
+      "PathPointDTO" : {
+        "required" : [ "latitude", "longitude" ],
+        "type" : "object",
+        "properties" : {
+          "latitude" : {
+            "maximum" : 90,
+            "exclusiveMaximum" : false,
+            "minimum" : -90,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "format" : "double"
+          },
+          "longitude" : {
+            "maximum" : 180,
+            "exclusiveMaximum" : false,
+            "minimum" : -180,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "format" : "double"
+          }
+        }
+      },
+      "AreaDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "polygon" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PathPointDTO"
+            }
+          }
+        }
+      },
+      "GateDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "line" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PathPointDTO"
+            }
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING_REVIEW", "VERIFIED" ]
+          }
+        }
+      },
       "LayoutResponseDTO" : {
         "type" : "object",
         "properties" : {
@@ -1440,28 +2668,6 @@
           }
         }
       },
-      "PathPointDTO" : {
-        "required" : [ "latitude", "longitude" ],
-        "type" : "object",
-        "properties" : {
-          "latitude" : {
-            "maximum" : 90,
-            "exclusiveMaximum" : false,
-            "minimum" : -90,
-            "exclusiveMinimum" : false,
-            "type" : "number",
-            "format" : "double"
-          },
-          "longitude" : {
-            "maximum" : 180,
-            "exclusiveMaximum" : false,
-            "minimum" : -180,
-            "exclusiveMinimum" : false,
-            "type" : "number",
-            "format" : "double"
-          }
-        }
-      },
       "TrackResponseDTO" : {
         "type" : "object",
         "properties" : {
@@ -1480,11 +2686,140 @@
             "type" : "string",
             "enum" : [ "PENDING_REVIEW", "VERIFIED", "MERGED" ]
           },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "CLOSED_CIRCUIT", "TRAIL_NETWORK" ]
+          },
           "layouts" : {
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/LayoutResponseDTO"
             }
+          },
+          "area" : {
+            "$ref" : "#/components/schemas/AreaDTO"
+          },
+          "gate" : {
+            "$ref" : "#/components/schemas/GateDTO"
+          },
+          "gateProposalsDisabled" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "VenueResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "countryCode" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "externalPlaceId" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING_REVIEW", "VERIFIED", "MERGED" ]
+          },
+          "tracks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TrackResponseDTO"
+            }
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "perimeter" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PathPointDTO"
+            }
+          },
+          "perimeterRequired" : {
+            "type" : "boolean"
+          },
+          "paddock" : {
+            "$ref" : "#/components/schemas/AreaDTO"
+          }
+        }
+      },
+      "GateProposalsRequestDTO" : {
+        "required" : [ "disabled" ],
+        "type" : "object",
+        "properties" : {
+          "disabled" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "PolygonRequestDTO" : {
+        "required" : [ "polygon" ],
+        "type" : "object",
+        "properties" : {
+          "polygon" : {
+            "maxItems" : 500,
+            "minItems" : 3,
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PathPointDTO"
+            }
+          }
+        }
+      },
+      "PerimeterRequestDTO" : {
+        "required" : [ "polygon" ],
+        "type" : "object",
+        "properties" : {
+          "polygon" : {
+            "maxItems" : 500,
+            "minItems" : 3,
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PathPointDTO"
+            }
+          },
+          "confirmPaddockArchive" : {
+            "type" : "boolean"
+          },
+          "restore" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RestoreRefDTO"
+            }
+          }
+        }
+      },
+      "RestoreRefDTO" : {
+        "required" : [ "id", "kind" ],
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "PADDOCK", "TRACK_AREA", "GATE" ]
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
           }
         }
       },
@@ -1583,47 +2918,64 @@
           }
         }
       },
-      "VenueResponseDTO" : {
+      "AffectedDTO" : {
         "type" : "object",
         "properties" : {
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "PADDOCK", "TRACK_AREA", "GATE" ]
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
           },
-          "name" : {
-            "type" : "string"
-          },
-          "countryCode" : {
-            "type" : "string"
-          },
-          "latitude" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "longitude" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "externalPlaceId" : {
-            "type" : "string"
-          },
-          "status" : {
+          "trackId" : {
             "type" : "string",
-            "enum" : [ "PENDING_REVIEW", "VERIFIED", "MERGED" ]
+            "format" : "uuid"
           },
-          "tracks" : {
+          "effect" : {
+            "type" : "string",
+            "enum" : [ "CLIPPED", "ARCHIVED" ]
+          }
+        }
+      },
+      "PerimeterImpactResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "affected" : {
             "type" : "array",
             "items" : {
-              "$ref" : "#/components/schemas/TrackResponseDTO"
+              "$ref" : "#/components/schemas/AffectedDTO"
             }
           },
-          "createdAt" : {
-            "type" : "string",
-            "format" : "date-time"
+          "restorable" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RestorableDTO"
+            }
           },
-          "updatedAt" : {
+          "paddockArchiveNeedsConfirmation" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "RestorableDTO" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
             "type" : "string",
-            "format" : "date-time"
+            "enum" : [ "PADDOCK", "TRACK_AREA", "GATE" ]
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "trackId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "selectedByDefault" : {
+            "type" : "boolean"
           }
         }
       },
@@ -1775,6 +3127,130 @@
           }
         }
       },
+      "CatalogChangesResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "changes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ChangeDTO"
+            }
+          },
+          "lastSeq" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "ChangeDTO" : {
+        "type" : "object",
+        "properties" : {
+          "seq" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "GATE_CREATED", "GATE_MOVED", "GATE_FLIPPED", "GATE_DELETED", "GATE_ARCHIVED", "GATE_RESTORED", "GATE_VERIFIED", "PERIMETER_CHANGED", "GATE_PROPOSALS_CHANGED", "TRACK_DISCIPLINE_CHANGED", "PADDOCK_CHANGED", "TRACK_AREA_CHANGED", "LAYOUT_CREATED", "LAYOUT_GEOMETRY_CHANGED", "LAYOUT_MERGED", "TRACK_MERGED", "VENUE_MERGED" ]
+          },
+          "venueId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "trackId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "layoutId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "target" : {
+            "$ref" : "#/components/schemas/TargetDTO"
+          },
+          "occurredAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "TargetDTO" : {
+        "type" : "object",
+        "properties" : {
+          "venueId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "trackId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "layoutId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "PageResponseDTOReviewItemDTO" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReviewItemDTO"
+            }
+          },
+          "page" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "totalElements" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "totalPages" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "ReviewItemDTO" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "PERIMETER_PENDING", "GATE_PENDING" ]
+          },
+          "venueId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "venueName" : {
+            "type" : "string"
+          },
+          "trackId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "trackName" : {
+            "type" : "string"
+          },
+          "required" : {
+            "type" : "boolean"
+          },
+          "since" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "gate" : {
+            "$ref" : "#/components/schemas/GateDTO"
+          }
+        }
+      },
       "ApiError" : {
         "type" : "object",
         "properties" : {
@@ -1797,6 +3273,9 @@
           "timestamp" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "code" : {
+            "type" : "string"
           }
         }
       },

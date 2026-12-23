@@ -9,6 +9,7 @@ import com.ridei.circuits.domain.model.GeoPoint;
 import com.ridei.circuits.domain.model.LayoutId;
 import com.ridei.circuits.domain.model.PageRequest;
 import com.ridei.circuits.domain.model.PageResult;
+import com.ridei.circuits.domain.model.ReviewItem;
 import com.ridei.circuits.domain.model.SimilarityThreshold;
 import com.ridei.circuits.domain.model.TrackId;
 import com.ridei.circuits.domain.model.Venue;
@@ -57,4 +58,11 @@ public interface VenueRepositoryPort {
      * mismo sitio no pasen ambas la comprobación de duplicados.
      */
     void lockArea(GeoPoint location, Distance radius);
+
+    /**
+     * Cua de revisió del catàleg (C§1.3) en l'ordre de {@link ReviewItem#QUEUE_ORDER}.
+     * {@code venueId} nul = tots els recintes; {@code includeOptional=false} amaga els perímetres
+     * opcionals.
+     */
+    PageResult<ReviewItem> findReviewQueue(VenueId venueId, boolean includeOptional, PageRequest page);
 }

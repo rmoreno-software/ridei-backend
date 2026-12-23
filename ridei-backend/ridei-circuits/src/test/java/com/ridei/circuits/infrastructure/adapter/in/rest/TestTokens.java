@@ -33,6 +33,17 @@ final class TestTokens {
         return bearer(ADMIN_ID, "ADMIN", "access");
     }
 
+    /** Token de servei de ridei-sessions (C§1.5): sub = nom del servei, rol SERVICE. */
+    static String service() {
+        var builder = Jwts.builder()
+            .subject("ridei-sessions")
+            .claim("type", "access")
+            .claim("role", "SERVICE")
+            .issuedAt(new Date())
+            .expiration(Date.from(Instant.now().plusSeconds(600)));
+        return "Bearer " + builder.signWith(KEYS.getPrivate()).compact();
+    }
+
     static String refreshToken() {
         return bearer(RIDER_ID, null, "refresh");
     }

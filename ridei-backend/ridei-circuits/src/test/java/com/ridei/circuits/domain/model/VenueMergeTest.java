@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.ridei.circuits.domain.event.DomainEvent;
@@ -85,8 +86,9 @@ class VenueMergeTest {
         List<DomainEvent> events = source.pullDomainEvents();
 
         assertThat(events).containsExactly(
-            new TrackMerged(sourceRoad.getId(), targetRoad.getId(), target.getId(), List.of(escuela.getId()), LATER),
-            new LayoutMerged(sourceGp.getId(), targetGp.getId(), targetRoad.getId(), LATER),
+            new TrackMerged(sourceRoad.getId(), targetRoad.getId(), target.getId(), List.of(escuela.getId()), LATER, source.getId()),
+            new LayoutMerged(sourceGp.getId(), targetGp.getId(), targetRoad.getId(), LATER,
+                source.getId(), sourceRoad.getId(), target.getId()),
             new VenueMerged(source.getId(), target.getId(), List.of(sourceRoad.getId(), sourceKarting.getId()), LATER)
         );
     }
@@ -126,5 +128,70 @@ class VenueMergeTest {
 
         assertThatThrownBy(() -> target.mergeLayouts(kart.getId(), targetGp.getId(), LATER))
             .isInstanceOf(InvalidMergeException.class);
+    }
+
+    @Test
+    @DisplayName("C§1.4 — les fusions deixen entrades amb l'origen i el destí (TRACK_MERGED, LAYOUT_MERGED, VENUE_MERGED)")
+    void mergeEventsBecomeCatalogChanges() {
+        Layout sourceGp = sourceRoad.getLayouts().get(0);
+        source.mergeInto(target, LATER);
+
+        List<CatalogChange> changes = source.pullDomainEvents().stream().map(CatalogChange::from)
+            .flatMap(java.util.Optional::stream).toList();
+
+        assertThat(changes).extracting(CatalogChange::type).containsExactly(
+            CatalogChangeType.TRACK_MERGED, CatalogChangeType.LAYOUT_MERGED, CatalogChangeType.VENUE_MERGED);
+        assertThat(changes.get(1)).isEqualTo(new CatalogChange(CatalogChangeType.LAYOUT_MERGED, source.getId(), sourceRoad.getId(),
+            sourceGp.getId(), target.getId(), targetRoad.getId(), targetGp.getId(), LATER));
+    }
+
+    @org.junit.jupiter.api.Nested
+    class TrailNetworks {
+
+        @Test
+        @DisplayName("END-101 a — dues pistes TRAIL_NETWORK del mateix recinte: 422 i no canvia res")
+        void trailNetworkTracksAreNotMerged() {
+            Venue moia = CatalogFixtures.moiaVenue();
+            Track corriols = CatalogFixtures.onlyTrack(moia);
+            Track other = moia.addTrack(CatalogFixtures.track(Discipline.ENDURO, "Zona alta"), LATER);
+
+            assertThatThrownBy(() -> moia.mergeTrackInto(other.getId(), moia, corriols.getId(), LATER))
+                .isInstanceOf(com.ridei.circuits.domain.exception.MergeNotSupportedForTrailNetworkException.class);
+            assertThat(other.isActive()).isTrue();
+        }
+
+        @Test
+        @DisplayName("END-101 b — un recinte amb perímetre no es fusiona")
+        void venueWithPerimeterIsNotMerged() {
+            Venue withPerimeter = CatalogFixtures.venue("Montmeló", CatalogFixtures.MONTMELO, CatalogFixtures.track(Discipline.KARTING, "Karting"));
+            withPerimeter.setPerimeter(CatalogFixtures.rect(-100, -100, 100, 100), false, List.of(), LATER);
+
+            assertThatThrownBy(() -> withPerimeter.mergeInto(target, LATER))
+                .isInstanceOf(com.ridei.circuits.domain.exception.MergeNotSupportedForTrailNetworkException.class);
+            assertThatThrownBy(() -> source.mergeInto(withPerimeter, LATER))
+                .isInstanceOf(com.ridei.circuits.domain.exception.MergeNotSupportedForTrailNetworkException.class);
+            assertThat(withPerimeter.isActive()).isTrue();
+            assertThat(source.isActive()).isTrue();
+        }
+
+        @Test
+        @DisplayName("END-101 c — dos recintes amb una pista TRAIL_NETWORK que es fusionaria sola: 422")
+        void venuesWithTrailNetworksAreNotMerged() {
+            Venue a = CatalogFixtures.venue("Enduro A", CatalogFixtures.MOIA, CatalogFixtures.track(Discipline.ENDURO, "Corriols"));
+            Venue b = CatalogFixtures.venue("Enduro B", CatalogFixtures.MOIA, CatalogFixtures.track(Discipline.ENDURO, "Corriols"));
+
+            assertThatThrownBy(() -> a.mergeInto(b, LATER))
+                .isInstanceOf(com.ridei.circuits.domain.exception.MergeNotSupportedForTrailNetworkException.class);
+            assertThat(a.isActive()).isTrue();
+            assertThat(CatalogFixtures.onlyTrack(a).isActive()).isTrue();
+        }
+
+        @Test
+        @DisplayName("END-101 d — dues pistes de velocitat de recintes sense perímetre ni paddock es fusionen com ara")
+        void closedCircuitsStillMerge() {
+            source.mergeTrackInto(sourceRoad.getId(), target, targetRoad.getId(), LATER);
+
+            assertThat(sourceRoad.getStatus()).isEqualTo(CatalogStatus.MERGED);
+        }
     }
 }

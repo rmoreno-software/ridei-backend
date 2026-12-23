@@ -46,6 +46,30 @@ public final class CatalogFixtures {
         return venue("Circuit d'Alcarràs", ALCARRAS, track(Discipline.ROAD_RACING, "Velocidad"));
     }
 
+    /** Origen del cas de Moià (funcional §7.1): x a l'est i y al nord, en metres. */
+    public static final GeoPoint MOIA = GeoPoint.of(41.81, 2.10);
+
+    /** Punt a (x, y) metres de {@link #MOIA}. */
+    public static GeoPoint moia(double x, double y) {
+        return GeoPoint.of(MOIA.latitude() + y / 111_195.0,
+            MOIA.longitude() + x / (111_195.0 * Math.cos(Math.toRadians(MOIA.latitude()))));
+    }
+
+    /** Rectangle de Moià entre (x1, y1) i (x2, y2) metres. */
+    public static GeoPolygon rect(double x1, double y1, double x2, double y2) {
+        return GeoPolygon.of(java.util.List.of(moia(x1, y1), moia(x2, y1), moia(x2, y2), moia(x1, y2)));
+    }
+
+    /** Línia de porta horitzontal de Moià a l'alçada y, de x1 (esquerra) a x2 (dreta). */
+    public static GateLine gate(double x1, double x2, double y) {
+        return GateLine.of(moia(x1, y), moia(x2, y));
+    }
+
+    /** Recinte de Moià amb una pista ENDURO (TRAIL_NETWORK) sense perímetre. */
+    public static Venue moiaVenue() {
+        return venue("Enduro Moià", MOIA, track(Discipline.ENDURO, "Corriols"));
+    }
+
     public static Track onlyTrack(Venue venue) {
         return venue.activeTracks().get(0);
     }

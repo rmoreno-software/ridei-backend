@@ -30,9 +30,10 @@ class AddTrackAndLayoutServiceTest {
 
     private final InMemoryVenueRepository repository = new InMemoryVenueRepository();
     private final RecordingEventPublisher events = new RecordingEventPublisher();
+    private final InMemoryCatalogChangeLog changeLog = new InMemoryCatalogChangeLog();
     private final Clock clock = Clock.fixed(NOW.plusSeconds(60), ZoneOffset.UTC);
-    private final AddTrackToVenueService addTrack = new AddTrackToVenueService(repository, events, clock);
-    private final AddLayoutToTrackService addLayout = new AddLayoutToTrackService(repository, events, clock);
+    private final AddTrackToVenueService addTrack = new AddTrackToVenueService(repository, events, changeLog, clock);
+    private final AddLayoutToTrackService addLayout = new AddLayoutToTrackService(repository, events, changeLog, clock);
 
     @Test
     void alcarrasKartingAndMotocrossAreNewTracksButVelocidadAgainIsADuplicate() {

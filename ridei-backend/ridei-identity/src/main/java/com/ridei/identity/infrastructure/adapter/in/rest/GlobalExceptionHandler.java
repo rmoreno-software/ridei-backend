@@ -24,6 +24,7 @@ import com.ridei.identity.domain.exception.ProfilePictureTooLargeException;
 import com.ridei.identity.domain.exception.UserNotFoundException;
 import com.ridei.identity.domain.exception.UserSuspendedException;
 import com.ridei.identity.domain.exception.UsernameAlreadyTakenException;
+import com.ridei.identity.domain.exception.InvalidServiceCredentialsException;
 import com.ridei.identity.infrastructure.adapter.in.rest.exception.ApiError;
 
 @RestControllerAdvice
@@ -98,6 +99,13 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleInvalidGoogleToken(InvalidGoogleTokenException ex, Locale locale) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
             new ApiError(401, "Unauthorized", translate(ex.getMessage(), locale))
+        );
+    }
+
+    @ExceptionHandler(InvalidServiceCredentialsException.class)
+    public ResponseEntity<ApiError> handleInvalidServiceCredentials(InvalidServiceCredentialsException ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
+            new ApiError(401, "Unauthorized", ex.getMessage())
         );
     }
 

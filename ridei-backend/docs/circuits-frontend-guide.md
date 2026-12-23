@@ -34,7 +34,10 @@ Los campos opcionales llegan como `null`, no se omiten: `externalPlaceId`, `turn
   "status": "VERIFIED",                // PENDING_REVIEW | VERIFIED
   "tracks": [ /* TrackResponseDTO */ ],
   "createdAt": "2026-11-04T00:00:00Z",
-  "updatedAt": "2026-11-04T00:00:00Z"
+  "updatedAt": "2026-11-04T00:00:00Z",
+  "perimeter": null,                   // [{latitude, longitude}, …] o null = pendiente (sesiones-enduro)
+  "perimeterRequired": false,          // true si alguna pista es TRAIL_NETWORK
+  "paddock": null                      // { "id": "…", "polygon": [ … ] } o null
 }
 
 // TrackResponseDTO
@@ -43,7 +46,11 @@ Los campos opcionales llegan como `null`, no se omiten: `externalPlaceId`, `turn
   "discipline": "ROAD_RACING",         // ROAD_RACING | KARTING | ENDURO | TRIAL | MOTOCROSS | MIXED | FLAT_TRACK | DIRT_TRACK
   "name": "Velocidad",
   "status": "VERIFIED",
-  "layouts": [ /* LayoutResponseDTO */ ]
+  "type": "CLOSED_CIRCUIT",            // CLOSED_CIRCUIT | TRAIL_NETWORK (sesiones-enduro)
+  "layouts": [ /* LayoutResponseDTO */ ],   // siempre [] en una TRAIL_NETWORK
+  "area": null,                        // { "id": "…", "polygon": [ … ] } o null
+  "gate": null,                        // solo TRAIL_NETWORK: { "id": "…", "line": [izquierda, derecha], "status": "PENDING_REVIEW" | "VERIFIED" } o null
+  "gateProposalsDisabled": false       // "No proponer ninguna más"; siempre false en un circuito cerrado
 }
 
 // LayoutResponseDTO
@@ -73,6 +80,14 @@ Los campos opcionales llegan como `null`, no se omiten: `externalPlaceId`, `turn
 - **`status`**: lo que propone un usuario entra como `PENDING_REVIEW` y se puede usar en el acto. Recomendación: mostrar una etiqueta "Pendiente de verificación", sin bloquear nada. Un admin lo pasa a `VERIFIED`.
 - Las respuestas **nunca** incluyen elementos fusionados (`MERGED`).
 - Un track puede no tener layouts (`layouts: []`). Cuando los tiene, preselecciona el que lleva `isDefault: true`.
+
+### 2.1 Redes de senderos (sesiones-enduro)
+
+- **`type`** lo decide el backend al crear la pista, no el cliente: una pista `ENDURO` creada **sin** trazado es `TRAIL_NETWORK`; con trazado, o de cualquier otra disciplina (también `TRIAL`), es `CLOSED_CIRCUIT`. Cambiar la disciplina con el `PATCH` de admin **no** cambia el tipo.
+- Una `TRAIL_NETWORK` **no tiene trazados**: no se mide por meta sino por una **puerta** (`gate`). Añadirle un trazado responde `422 TRAIL_NETWORK_HAS_NO_LAYOUTS`.
+- **`gate.line`**: dos puntos `[izquierda, derecha]` mirando en el sentido de la puerta, de 2 a 100 m. `PENDING_REVIEW` si la ha creado un piloto desde sessions; `VERIFIED` si la ha creado o validado un admin.
+- **`perimeter`**, **`paddock`** y **`area`** (polígonos de 3 a 500 puntos, sin repetir el primero al final) solo los dibuja un admin. Un recinto propuesto por un piloto empieza con `perimeter: null`. Pinta el paddock y la puerta en el mapa si los hay.
+- Los elementos archivados (por ejemplo, una puerta que quedó fuera del perímetro) no salen en las respuestas.
 
 ---
 
@@ -224,6 +239,22 @@ Solo `name` es obligatorio: `lengthMeters`, `turns` y `direction` los calcula el
 
 En los `PATCH` solo cambian los campos que envíes. `403` si el usuario no es admin; `422` si una fusión no tiene sentido.
 
+Redes de senderos (sesiones-enduro), bajo `/admin/venues/{venueId}`; todas devuelven el `VenueResponseDTO` salvo la vista previa:
+
+| Método y ruta | Qué hace |
+|---|---|
+| `POST /perimeter/preview` | Impacto de un perímetro (`{ "polygon": [ … ] }`): qué se recorta o se archiva y qué se puede recuperar. No guarda nada. |
+| `PUT /perimeter` | `{ "polygon": [ … ], "confirmPaddockArchive": false, "restore": [ { "kind", "id" } ] }` |
+| `PUT` / `DELETE /paddock` | Paddock (`{ "polygon": [ … ] }`), dentro del perímetro |
+| `PUT` / `DELETE /tracks/{trackId}/area` | Área de la pista |
+| `PUT /tracks/{trackId}/gate` | Crea o mueve la puerta: `{ "line": [izquierda, derecha] }`. Queda `VERIFIED` |
+| `POST /tracks/{trackId}/gate/verify` · `POST …/gate/flip` | Validar · girar (no es idempotente) |
+| `DELETE /tracks/{trackId}/gate?disableProposals=` | Borrar la puerta; `true` = "No proponer ninguna más" |
+| `PUT /tracks/{trackId}/gate-proposals` | `{ "disabled": true }` |
+| `GET /admin/review-queue?venueId=&includeOptional=&page=&size=` | Perímetros y puertas pendientes |
+
+Las fusiones de recintos o pistas con una `TRAIL_NETWORK`, perímetro o paddock responden `422 MERGE_NOT_SUPPORTED_FOR_TRAIL_NETWORK`. Para operar todo esto sin interfaz: `docs/collections/ridei-admin.postman_collection.json`.
+
 ---
 
 ## 5. Errores
@@ -264,6 +295,8 @@ Los **409** añaden `code` y `candidates`:
 }
 ```
 
+Desde sesiones-enduro, otros errores también llevan `code` en el `ApiError` (sin `candidates`); el campo no sale cuando no hay código.
+
 | Estado | `code` | Qué hacer en la app |
 |---|---|---|
 | 400 | — | Mostrar `details` (vienen en inglés; mejor mapearlas a textos propios por campo). |
@@ -275,6 +308,12 @@ Los **409** añaden `code` y `candidates`:
 | 409 | `CATALOG_ITEM_MERGED` | Recargar el venue con `GET /venues/{id}` (te redirige al canónico). |
 | 409 | `CATALOG_ITEM_ALREADY_EXISTS` / `CONCURRENT_MODIFICATION` | Otra persona escribió a la vez: recargar y volver a intentar. |
 | 422 | — | Fusión inválida (admin). |
+| 400 | `OUTSIDE_PERIMETER` | (admin) El paddock, el área o la puerta salen del perímetro. |
+| 404 | `GATE_NOT_FOUND` | (admin) La pista no tiene puerta. |
+| 409 | `GATE_ALREADY_EXISTS` | La pista ya tiene puerta: recargar el recinto. |
+| 409 | `PADDOCK_ARCHIVE_NOT_CONFIRMED` | (admin) El perímetro deja el paddock fuera: repetir con `confirmPaddockArchive: true`. |
+| 422 | `TRAIL_NETWORK_HAS_NO_LAYOUTS` | Se ha intentado añadir un trazado a una red de senderos: no ofrecer esa acción en una `TRAIL_NETWORK`. |
+| 422 | `PERIMETER_REQUIRED` · `NOT_RESTORABLE` · `NOT_A_TRAIL_NETWORK` · `GATE_PROPOSALS_DISABLED` · `MERGE_NOT_SUPPORTED_FOR_TRAIL_NETWORK` | (admin) Acción no válida en este estado. |
 | 503 | — | ridei-identity no responde para validar el token. **No cierres la sesión:** reintenta con backoff (1 s, 2 s, 4 s…). |
 | 500 | — | Error inesperado. |
 

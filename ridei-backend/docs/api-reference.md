@@ -36,6 +36,10 @@ Two token types are issued, distinguished by a `type` claim (`access` / `refresh
 
 `GET /api/v1/auth/validate` (public; the token goes in `Authorization: Bearer`) returns `200` if the access token is valid, the account is `ACTIVE` and its `tv` is current, and `401` otherwise.
 
+### Service token (internal)
+
+`POST /api/v1/auth/service-token` (public route; sesiones-enduro, C§1.5) with `{"clientAssertion": "<JWT>"}`: a short-lived JWT signed with ES256 by the calling service's **own** key pair (`iss`/`sub` = client id, e.g. `ridei-sessions`; identity holds only its public key, `SESSIONS_SERVICE_PUBLIC_KEY`). Returns `200 {"accessToken": "…", "expiresIn": 900}`: an access token signed with identity's JWT key, `sub` = the service name, role `SERVICE`. `401` if the assertion is invalid. Services verify it with the public key as usual; circuits does not validate it online (it isn't a user's) and accepts it only on `/internal/**` and its `GET`s.
+
 The `/api/v1/users/register` endpoint (below) is **publicly accessible** and requires no credentials. All other `ridei-identity` and `ridei-garage` endpoints require a valid access token.
 
 ---
@@ -384,3 +388,11 @@ Same `ApiError` shape as `ridei-identity`, minus the `timestamp` field:
 ## `ridei-circuits` endpoints
 
 Base path `/api/v1/circuits` (port `8083`). Full endpoint list, request/response bodies and the 409 `code`/`candidates` format: see [circuits.md §4](circuits.md#4-rest-api-apiv1circuits).
+
+---
+
+## `ridei-sessions` endpoints
+
+Base path `/api/v1/sessions` (port `8084`). Full endpoint list, request/response bodies and error codes: see [sessions.md §3, §6 and §7](sessions.md). sesiones-enduro adds `202` on upload (processed in the background), the association, gate-proposal, gate-mark, engine-hours and notice endpoints, admin endpoints under `/admin/**` (role `ADMIN`), and a machine-readable `code` on the new errors.
+
+Admin operations (circuits and sessions) have no UI yet: use the Postman collection `docs/collections/ridei-admin.postman_collection.json` with the environment `docs/collections/ridei-local.postman_environment.json` (set `adminToken` to an access token with role `ADMIN`). Its "Moià" folder loads the test case of the sesiones-enduro spec (§7.1): venue, perimeter, paddock and gate.

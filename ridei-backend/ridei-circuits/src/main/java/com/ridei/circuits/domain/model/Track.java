@@ -7,9 +7,14 @@ import java.util.List;
 import java.util.Optional;
 
 import com.ridei.circuits.domain.exception.DuplicateLayoutException;
+import com.ridei.circuits.domain.exception.GateAlreadyExistsException;
+import com.ridei.circuits.domain.exception.GateNotFoundException;
+import com.ridei.circuits.domain.exception.GateProposalsDisabledException;
+import com.ridei.circuits.domain.exception.NotATrailNetworkException;
 import com.ridei.circuits.domain.exception.InvalidMergeException;
 import com.ridei.circuits.domain.exception.LayoutNotFoundException;
 import com.ridei.circuits.domain.exception.MergedCatalogItemException;
+import com.ridei.circuits.domain.exception.TrailNetworkHasNoLayoutsException;
 
 /**
  * Pista de un venue para una disciplina. Entidad interna del agregado {@link Venue}.
@@ -20,23 +25,37 @@ import com.ridei.circuits.domain.exception.MergedCatalogItemException;
 public final class Track {
 
     private final TrackId id;
+    private final TrackType type;
     private Discipline discipline;
     private TrackName name;
     private CatalogStatus status;
     private TrackId mergedInto;
     private final Instant createdAt;
     private final List<Layout> layouts;
+    private boolean gateProposalsDisabled;
+    /** Àrea de la pista (R56): com a molt una activa; les arxivades (R85) es conserven. */
+    private final List<SitePolygon> areas;
+    /** Porta (R6): com a molt una activa; les arxivades (R85) es conserven. */
+    private final List<TrackGate> gates;
 
     private Track(
         TrackId id,
+        TrackType type,
         Discipline discipline,
         TrackName name,
         CatalogStatus status,
         TrackId mergedInto,
         Instant createdAt,
-        List<Layout> layouts
+        List<Layout> layouts,
+        boolean gateProposalsDisabled,
+        List<SitePolygon> areas,
+        List<TrackGate> gates
     ) {
+        this.gateProposalsDisabled = gateProposalsDisabled;
+        this.areas = areas;
+        this.gates = gates;
         this.id = id;
+        this.type = type;
         this.discipline = discipline;
         this.name = name;
         this.status = status;
@@ -45,14 +64,16 @@ public final class Track {
         this.layouts = layouts;
     }
 
-    static Track create(TrackSpec spec, Instant now) {
+    static Track create(TrackSpec spec, TrackType type, Instant now) {
         return new Track(
-            TrackId.newId(), spec.discipline(), spec.name(), CatalogStatus.PENDING_REVIEW, null, now, new ArrayList<>()
+            TrackId.newId(), type, spec.discipline(), spec.name(), CatalogStatus.PENDING_REVIEW, null, now, new ArrayList<>(),
+            false, new ArrayList<>(), new ArrayList<>()
         );
     }
 
     public static Track reconstitute(
         TrackId id,
+        TrackType type,
         Discipline discipline,
         TrackName name,
         CatalogStatus status,
@@ -60,11 +81,36 @@ public final class Track {
         Instant createdAt,
         List<Layout> layouts
     ) {
-        if (id == null || discipline == null || name == null || status == null || createdAt == null) {
-            throw new IllegalArgumentException("Track id, discipline, name, status and creation date are required");
+        return reconstitute(id, type, discipline, name, status, mergedInto, createdAt, layouts, false, List.of(), List.of());
+    }
+
+    public static Track reconstitute(
+        TrackId id,
+        TrackType type,
+        Discipline discipline,
+        TrackName name,
+        CatalogStatus status,
+        TrackId mergedInto,
+        Instant createdAt,
+        List<Layout> layouts,
+        boolean gateProposalsDisabled,
+        List<SitePolygon> areas,
+        List<TrackGate> gates
+    ) {
+        if (id == null || type == null || discipline == null || name == null || status == null || createdAt == null) {
+            throw new IllegalArgumentException("Track id, type, discipline, name, status and creation date are required");
         }
-        return new Track(id, discipline, name, status, mergedInto, createdAt,
-            new ArrayList<>(layouts == null ? List.of() : layouts));
+        if (areas != null && areas.stream().filter(SitePolygon::isActive).count() > 1) {
+            throw new IllegalArgumentException("Track " + id + " has more than one active area");
+        }
+        if (gates != null && gates.stream().filter(TrackGate::isActive).count() > 1) {
+            throw new IllegalArgumentException("Track " + id + " has more than one active gate");
+        }
+        return new Track(id, type, discipline, name, status, mergedInto, createdAt,
+            new ArrayList<>(layouts == null ? List.of() : layouts),
+            gateProposalsDisabled,
+            new ArrayList<>(areas == null ? List.of() : areas),
+            new ArrayList<>(gates == null ? List.of() : gates));
     }
 
     /** Mismo venue + misma disciplina + nombre similar ⇒ es el mismo track. */
@@ -74,6 +120,7 @@ public final class Track {
 
     Layout addLayout(LayoutSpec spec, Instant now) {
         requireActive();
+        if (type == TrackType.TRAIL_NETWORK) throw new TrailNetworkHasNoLayoutsException(id);
         rejectEquivalentLayout(spec, null);
         Layout layout = Layout.create(spec, now);
         adopt(layout);
@@ -150,6 +197,94 @@ public final class Track {
     void verify() {
         requireActive();
         status = CatalogStatus.VERIFIED;
+    }
+
+    // ── Porta (R6, R58–R60) ─────────────────────────────────────────────────────────────
+
+    /** Crea o mou la porta (administrador, R59): queda VERIFIED i torna a acceptar propostes (R58). */
+    TrackGate placeGate(GateLine line, Instant now) {
+        requireTrailNetwork();
+        gateProposalsDisabled = false;
+        Optional<TrackGate> current = gate();
+        if (current.isPresent()) {
+            current.get().move(line);
+            return current.get();
+        }
+        TrackGate gate = TrackGate.create(line, GateStatus.VERIFIED, now);
+        gates.add(gate);
+        return gate;
+    }
+
+    /** Porta d'un pilot (R8, R58): pendent. Una sola per pista (R6). */
+    TrackGate createRiderGate(GateLine line, Instant now) {
+        requireTrailNetwork();
+        if (gate().isPresent()) throw new GateAlreadyExistsException();
+        if (gateProposalsDisabled) throw new GateProposalsDisabledException();
+        TrackGate gate = TrackGate.create(line, GateStatus.PENDING_REVIEW, now);
+        gates.add(gate);
+        return gate;
+    }
+
+    TrackGate requireGate() {
+        requireTrailNetwork();
+        return gate().orElseThrow(GateNotFoundException::new);
+    }
+
+    /** Esborra la porta (R60): la fila desapareix (no s'arxiva). */
+    TrackGate deleteGate() {
+        TrackGate gate = requireGate();
+        gates.remove(gate);
+        return gate;
+    }
+
+    /** {@code true} si ha canviat. */
+    boolean setGateProposalsDisabled(boolean disabled) {
+        requireTrailNetwork();
+        boolean changed = gateProposalsDisabled != disabled;
+        gateProposalsDisabled = disabled;
+        return changed;
+    }
+
+    void archiveGate(TrackGate gate, Instant now) {
+        gate.archive(now);
+    }
+
+    /** Recupera una porta arxivada (R85). Amb una altra porta activa, 409 (R6, END-89). */
+    void restoreGate(TrackGate gate) {
+        if (gate().isPresent()) throw new GateAlreadyExistsException();
+        gate.restore();
+    }
+
+    void requireTrailNetwork() {
+        requireActive();
+        if (type != TrackType.TRAIL_NETWORK) throw new NotATrailNetworkException();
+    }
+
+    // ── Àrea (R56) ──────────────────────────────────────────────────────────────────────
+
+    /** {@code true} si ha canviat. Conserva l'id si ja en tenia una d'activa. */
+    boolean setArea(GeoPolygon polygon) {
+        requireActive();
+        Optional<SitePolygon> current = area();
+        if (current.isPresent()) {
+            if (current.get().getPolygon().equals(polygon)) return false;
+            current.get().reshape(polygon);
+            return true;
+        }
+        areas.add(SitePolygon.create(polygon));
+        return true;
+    }
+
+    /** {@code true} si n'hi havia. */
+    boolean removeArea() {
+        requireActive();
+        Optional<SitePolygon> current = area();
+        current.ifPresent(areas::remove);
+        return current.isPresent();
+    }
+
+    void restoreArea(SitePolygon area) {
+        area.restore();
     }
 
     void correct(TrackSpec corrected) {
@@ -232,6 +367,14 @@ public final class Track {
         return id;
     }
 
+    public TrackType getType() {
+        return type;
+    }
+
+    public boolean isTrailNetwork() {
+        return type == TrackType.TRAIL_NETWORK;
+    }
+
     public Discipline getDiscipline() {
         return discipline;
     }
@@ -251,6 +394,30 @@ public final class Track {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public boolean isGateProposalsDisabled() {
+        return gateProposalsDisabled;
+    }
+
+    /** Porta activa. */
+    public Optional<TrackGate> gate() {
+        return gates.stream().filter(TrackGate::isActive).findFirst();
+    }
+
+    /** Àrea activa. */
+    public Optional<SitePolygon> area() {
+        return areas.stream().filter(SitePolygon::isActive).findFirst();
+    }
+
+    /** Totes les àrees, també les arxivades. */
+    public List<SitePolygon> getAreas() {
+        return Collections.unmodifiableList(areas);
+    }
+
+    /** Totes les portes, també les arxivades. */
+    public List<TrackGate> getGates() {
+        return Collections.unmodifiableList(gates);
     }
 
     /** Todos los layouts, incluidos los {@code MERGED}. */

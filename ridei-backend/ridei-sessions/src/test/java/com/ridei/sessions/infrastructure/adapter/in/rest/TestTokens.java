@@ -25,10 +25,23 @@ final class TestTokens {
     }
 
     static String rider() {
+        return bearer(RIDER_ID.toString(), "RIDER");
+    }
+
+    static String admin() {
+        return bearer(UUID.fromString("00000000-0000-4000-8000-0000000000bb").toString(), "ADMIN");
+    }
+
+    /** Token de servei d'identity (C§1.5): {@code sub} = nom del servei, sense {@code tv}. */
+    static String service() {
+        return bearer("ridei-sessions", "SERVICE");
+    }
+
+    private static String bearer(String subject, String role) {
         String token = Jwts.builder()
-            .subject(RIDER_ID.toString())
+            .subject(subject)
             .claim("type", "access")
-            .claim("role", "RIDER")
+            .claim("role", role)
             .claim("tv", 0)
             .issuedAt(new Date())
             .expiration(Date.from(Instant.now().plusSeconds(600)))

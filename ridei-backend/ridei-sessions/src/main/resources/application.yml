@@ -33,9 +33,22 @@ springdoc:
 
 # Al subir y recalcular sesiones se consulta, con el token del piloto, el catálogo de circuitos
 # (trazado, meta y dibujo) y el garaje (que la moto sea suya). Si no responden: 503.
+# En segundo plano (cola, registro de cambios del catálogo) se usa el token de servicio que da
+# identity a cambio de una aserción firmada con la clave ES256 propia de sessions (plan D1).
 sessions:
   clients:
     circuits-base-url: ${CIRCUITS_BASE_URL:http://localhost:8083}
     garage-base-url: ${GARAGE_BASE_URL:http://localhost:8082}
+    identity-base-url: ${IDENTITY_BASE_URL:http://localhost:8081}
     connect-timeout: 2s
     read-timeout: 5s
+  service-auth:
+    client-id: ridei-sessions
+    # PKCS#8 base64 (EC P-256). Su clave pública va en SESSIONS_SERVICE_PUBLIC_KEY de identity.
+    private-key: ${SESSIONS_SERVICE_PRIVATE_KEY:}
+  # Registre de canvis de circuits (C§1.4) i cua per pista (pla §0.10). ISO-8601: @Scheduled
+  # (Spring 6.1) no accepta "10s".
+  catalog-changes:
+    poll-delay: PT10S
+  processing:
+    worker-delay: PT1S

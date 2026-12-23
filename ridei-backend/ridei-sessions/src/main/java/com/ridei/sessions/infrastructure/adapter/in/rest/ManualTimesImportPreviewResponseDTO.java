@@ -10,6 +10,7 @@ import com.ridei.sessions.application.ManualTimesImportPreview;
 import com.ridei.sessions.domain.model.CatalogVenue;
 import com.ridei.sessions.domain.model.LapTimePrecision;
 import com.ridei.sessions.domain.model.TrackCondition;
+import com.ridei.sessions.domain.model.TrackType;
 import com.ridei.sessions.domain.service.CatalogMatcher;
 import com.ridei.sessions.domain.service.ManualTimeNotesParser.ParsedLine;
 import com.ridei.sessions.domain.service.ManualTimeNotesParser.Problem;
@@ -27,7 +28,8 @@ public record ManualTimesImportPreviewResponseDTO(int detectedCount, int readyCo
      * @param problems MISSING_CIRCUIT, CIRCUIT_NOT_FOUND, TRACK_AMBIGUOUS, LAYOUT_AMBIGUOUS,
      *                 NO_LAYOUTS, MISSING_DATE, INVALID_DATE, MISSING_TIME, TIME_OUT_OF_RANGE
      * @param venue    complejo encontrado; {@code null} si ninguno
-     * @param layout   trazado elegido; {@code null} si hay que elegirlo
+     * @param trackId  pista elegida (C§1.14); {@code null} si hay que elegirla
+     * @param layout   trazado elegido; {@code null} si hay que elegirlo o si la pista es {@code TRAIL_NETWORK}
      * @param tracks   pistas y trazados del complejo cuando hay que elegir ("Elegir pista"); vacío si no
      * @param notes    texto entre paréntesis que no era una condición
      */
@@ -39,6 +41,7 @@ public record ManualTimesImportPreviewResponseDTO(int detectedCount, int readyCo
         String circuitText,
         ManualLapTimeResponseDTO.RefDTO venue,
         String trackName,
+        UUID trackId,
         ManualLapTimeResponseDTO.RefDTO layout,
         LocalDate date,
         Long bestLapMillis,
@@ -49,7 +52,8 @@ public record ManualTimesImportPreviewResponseDTO(int detectedCount, int readyCo
         List<TrackOptionDTO> tracks
     ) {}
 
-    public record TrackOptionDTO(String name, String discipline, List<LayoutOptionDTO> layouts) {}
+    /** @param layouts vacío en una {@code TRAIL_NETWORK}: se elige la pista (C§1.14) */
+    public record TrackOptionDTO(UUID id, String name, String discipline, TrackType type, List<LayoutOptionDTO> layouts) {}
 
     public record LayoutOptionDTO(UUID id, String name, @JsonProperty("isDefault") boolean isDefault) {}
 
@@ -77,15 +81,16 @@ public record ManualTimesImportPreviewResponseDTO(int detectedCount, int readyCo
             p.lineNumber(), p.text(), line.status(), problems, p.circuitText(),
             match != null ? new ManualLapTimeResponseDTO.RefDTO(match.venue().id().value(), match.venue().name()) : null,
             resolved ? match.track().name() : null,
-            resolved ? new ManualLapTimeResponseDTO.RefDTO(match.layout().id().value(), match.layout().name()) : null,
+            resolved && match.track().id() != null ? match.track().id().value() : null,
+            resolved && match.layout() != null ? new ManualLapTimeResponseDTO.RefDTO(match.layout().id().value(), match.layout().name()) : null,
             p.date(), p.bestLapMillis(), p.precision(), p.otherLapsMillis(), p.trackCondition(), p.note(),
             match != null && !resolved ? options(match.venue()) : List.of());
     }
 
     private static List<TrackOptionDTO> options(CatalogVenue venue) {
         return venue.tracks().stream()
-            .filter(t -> !t.layouts().isEmpty())
-            .map(t -> new TrackOptionDTO(t.name(), t.discipline(), t.layouts().stream()
+            .filter(t -> !t.layouts().isEmpty() || t.isTrailNetwork())
+            .map(t -> new TrackOptionDTO(t.id() != null ? t.id().value() : null, t.name(), t.discipline(), t.type(), t.layouts().stream()
                 .map(l -> new LayoutOptionDTO(l.id().value(), l.name(), l.isDefault()))
                 .toList()))
             .toList();

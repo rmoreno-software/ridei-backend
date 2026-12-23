@@ -1,0 +1,669 @@
+{
+  "info": {
+    "name": "Ridei — administració (sesiones-enduro)",
+    "description": "Operar l'administració sense interfície (funcional §2 i §11, pla D12). Totes les peticions fan servir {{adminToken}}, un token d'accés amb rol ADMIN. Comença per la carpeta \"Moià\" per carregar el cas de prova.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{adminToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Moià (cas §7.1)",
+      "description": "Carrega el cas de Moià del funcional §7.1 en un entorn buit, en ordre: recinte amb una pista d'enduro sense traçat (TRAIL_NETWORK), perímetre, paddock i porta S→N. Desa venueId i trackId a l'entorn. Coordenades: origen P = (41,81, 2,10), x cap a l'est i y cap al nord, en metres. El pas 1 fa servir el token d'un pilot o de l'administrador: proposar un recinte és un endpoint de pilot.",
+      "item": [
+        {
+          "name": "1. Proposar el recinte (pista ENDURO sense traçat)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{circuitsBaseUrl}}/api/v1/circuits/venues"
+            },
+            "description": "201 amb el recinte; la pista surt amb type TRAIL_NETWORK (R1). 409 POSSIBLE_DUPLICATE_VENUE si ja hi ha un recinte semblant a prop: fes servir aquell.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Enduro Moià\",\n  \"countryCode\": \"ES\",\n  \"latitude\": 41.81,\n  \"longitude\": 2.1,\n  \"confirmedNotDuplicate\": true,\n  \"track\": {\n    \"discipline\": \"ENDURO\",\n    \"name\": \"Corriols\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 o 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const venue = pm.response.json().venue;",
+                  "pm.environment.set('venueId', venue.id);",
+                  "pm.environment.set('trackId', venue.tracks[0].id);",
+                  "pm.test('TRAIL_NETWORK', () => pm.expect(venue.tracks[0].type).to.eql('TRAIL_NETWORK'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Perímetre (vista prèvia)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/perimeter/preview"
+            },
+            "description": "No desa res.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"polygon\": [\n    {\n      \"latitude\": 41.789339,\n      \"longitude\": 2.06987\n    },\n    {\n      \"latitude\": 41.789339,\n      \"longitude\": 2.103616\n    },\n    {\n      \"latitude\": 41.836949,\n      \"longitude\": 2.103616\n    },\n    {\n      \"latitude\": 41.836949,\n      \"longitude\": 2.06987\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Perímetre",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/perimeter"
+            },
+            "description": "Tota la xarxa a dins (x ∈ [−2500, 300], y ∈ [−2300, 3000]).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"polygon\": [\n    {\n      \"latitude\": 41.789339,\n      \"longitude\": 2.06987\n    },\n    {\n      \"latitude\": 41.789339,\n      \"longitude\": 2.103616\n    },\n    {\n      \"latitude\": 41.836949,\n      \"longitude\": 2.103616\n    },\n    {\n      \"latitude\": 41.836949,\n      \"longitude\": 2.06987\n    }\n  ],\n  \"confirmPaddockArchive\": false,\n  \"restore\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Paddock",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/paddock"
+            },
+            "description": "x ∈ [7, 80], y ∈ [−25, 25]; la furgoneta és a (45, 0).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"polygon\": [\n    {\n      \"latitude\": 41.809775,\n      \"longitude\": 2.100084\n    },\n    {\n      \"latitude\": 41.809775,\n      \"longitude\": 2.100964\n    },\n    {\n      \"latitude\": 41.810225,\n      \"longitude\": 2.100964\n    },\n    {\n      \"latitude\": 41.810225,\n      \"longitude\": 2.100084\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Porta S→N",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}/gate"
+            },
+            "description": "De (−6, 0) a (+6, 0): esquerra i dreta mirant cap al nord. Queda VERIFIED (R59).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"line\": [\n    {\n      \"latitude\": 41.81,\n      \"longitude\": 2.099928\n    },\n    {\n      \"latitude\": 41.81,\n      \"longitude\": 2.100072\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Comprovar el recinte",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{circuitsBaseUrl}}/api/v1/circuits/venues/{{venueId}}"
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Circuits — administració",
+      "item": [
+        {
+          "name": "Catàleg",
+          "item": [
+            {
+              "name": "Validar recinte",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/verify"
+                },
+                "description": ""
+              }
+            },
+            {
+              "name": "Validar pista",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/tracks/{{trackId}}/verify"
+                },
+                "description": ""
+              }
+            },
+            {
+              "name": "Validar traçat",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/layouts/{{layoutId}}/verify"
+                },
+                "description": ""
+              }
+            },
+            {
+              "name": "Editar recinte",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}"
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Nou nom\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Editar pista (disciplina)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}"
+                },
+                "description": "Canviar la disciplina no canvia el tipus de pista (I12) i reprocessa les sessions (TRACK_DISCIPLINE_CHANGED).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"discipline\": \"ENDURO\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Editar traçat",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}/layouts/{{layoutId}}"
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"GP\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Traçat per defecte",
+              "request": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}/default-layout/{{layoutId}}"
+                },
+                "description": ""
+              }
+            },
+            {
+              "name": "Fusionar recintes",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{sourceId}}/merge-into/{{targetId}}"
+                },
+                "description": "422 MERGE_NOT_SUPPORTED_FOR_TRAIL_NETWORK si algun té perímetre, paddock o una pista TRAIL_NETWORK (END-101)."
+              }
+            },
+            {
+              "name": "Fusionar pistes",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/tracks/{{sourceId}}/merge-into/{{targetId}}"
+                },
+                "description": ""
+              }
+            },
+            {
+              "name": "Fusionar traçats",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/layouts/{{sourceId}}/merge-into/{{targetId}}"
+                },
+                "description": ""
+              }
+            }
+          ]
+        },
+        {
+          "name": "Perímetre, paddock i àrees",
+          "item": [
+            {
+              "name": "Perímetre (vista prèvia)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/perimeter/preview"
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"polygon\": [\n    {\n      \"latitude\": 41.789339,\n      \"longitude\": 2.06987\n    },\n    {\n      \"latitude\": 41.789339,\n      \"longitude\": 2.103616\n    },\n    {\n      \"latitude\": 41.836949,\n      \"longitude\": 2.103616\n    },\n    {\n      \"latitude\": 41.836949,\n      \"longitude\": 2.06987\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Perímetre",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/perimeter"
+                },
+                "description": "Mira abans la vista prèvia: si el paddock queda tot fora cal confirmPaddockArchive: true; restore només admet elements de restorable.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"polygon\": [\n    {\n      \"latitude\": 41.789339,\n      \"longitude\": 2.06987\n    },\n    {\n      \"latitude\": 41.789339,\n      \"longitude\": 2.103616\n    },\n    {\n      \"latitude\": 41.836949,\n      \"longitude\": 2.103616\n    },\n    {\n      \"latitude\": 41.836949,\n      \"longitude\": 2.06987\n    }\n  ],\n  \"confirmPaddockArchive\": false,\n  \"restore\": []\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Paddock",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/paddock"
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"polygon\": [\n    {\n      \"latitude\": 41.809775,\n      \"longitude\": 2.100084\n    },\n    {\n      \"latitude\": 41.809775,\n      \"longitude\": 2.100964\n    },\n    {\n      \"latitude\": 41.810225,\n      \"longitude\": 2.100964\n    },\n    {\n      \"latitude\": 41.810225,\n      \"longitude\": 2.100084\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Esborrar paddock",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/paddock"
+                },
+                "description": ""
+              }
+            },
+            {
+              "name": "Àrea de pista",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}/area"
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"polygon\": [\n    {\n      \"latitude\": 41.789339,\n      \"longitude\": 2.06987\n    },\n    {\n      \"latitude\": 41.789339,\n      \"longitude\": 2.103616\n    },\n    {\n      \"latitude\": 41.836949,\n      \"longitude\": 2.103616\n    },\n    {\n      \"latitude\": 41.836949,\n      \"longitude\": 2.06987\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Esborrar àrea de pista",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}/area"
+                },
+                "description": ""
+              }
+            }
+          ]
+        },
+        {
+          "name": "Porta",
+          "item": [
+            {
+              "name": "Crear o moure la porta",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}/gate"
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"line\": [\n    {\n      \"latitude\": 41.81,\n      \"longitude\": 2.099928\n    },\n    {\n      \"latitude\": 41.81,\n      \"longitude\": 2.100072\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Validar la porta",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}/gate/verify"
+                },
+                "description": ""
+              }
+            },
+            {
+              "name": "Girar la porta",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}/gate/flip"
+                },
+                "description": "No és idempotent: cada crida la gira. No la repeteixis."
+              }
+            },
+            {
+              "name": "Impacte d'esborrar la porta (sessions)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{sessionsBaseUrl}}/api/v1/sessions/admin/tracks/{{trackId}}/gate-impact"
+                },
+                "description": "Consulta-ho abans d'esborrar: voltes i pilots que desapareixeran (END-53)."
+              }
+            },
+            {
+              "name": "Esborrar la porta",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}/gate?disableProposals=false"
+                },
+                "description": "disableProposals=true marca \"No proposar-ne cap més\" (R60)."
+              }
+            },
+            {
+              "name": "Activar o desactivar les propostes",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/venues/{{venueId}}/tracks/{{trackId}}/gate-proposals"
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"disabled\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cua de revisió (circuits)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{circuitsBaseUrl}}/api/v1/circuits/admin/review-queue?venueId={{venueId}}&includeOptional=false&page=0&size=50"
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sessions — administració",
+      "item": [
+        {
+          "name": "Cua de revisió (sessions)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{sessionsBaseUrl}}/api/v1/sessions/admin/review-queue?venueId={{venueId}}&page=0&size=50"
+            },
+            "description": "GATE_DISCARDED i GATE_TO_FLIP. Per defecte size és 20."
+          }
+        },
+        {
+          "name": "Impacte de la porta",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{sessionsBaseUrl}}/api/v1/sessions/admin/tracks/{{trackId}}/gate-impact"
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Desestimar l'avís de girar la porta",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{sessionsBaseUrl}}/api/v1/sessions/admin/tracks/{{trackId}}/gate-flip-warning/dismiss"
+            },
+            "description": "Torna a sortir quan hi hagi 90 dies de creuaments nous (R88)."
+          }
+        }
+      ]
+    }
+  ],
+  "variable": []
+}
